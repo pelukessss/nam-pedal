@@ -37,6 +37,11 @@ jobs:
               -o /tmp/storage_test
           /tmp/storage_test
 
+      - name: Host test of the gate, ramps and EQ
+        run: |
+          g++ -std=c++17 -Wall -Wextra -I. tools/dsp_test.cpp -o /tmp/dsp_test
+          /tmp/dsp_test
+
       - name: Build (release)
         run: make
 
