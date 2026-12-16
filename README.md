@@ -8,7 +8,8 @@
 > Space Grotesk, JetBrains Mono, licenza OFL in `tools/fonts/`), convertiti in `fonts.cpp` da `tools/make_fonts.py`. Motore NAM, banco dei modelli e app di
 > caricamento restano quelli TONE3000: le voci del banco sono i modelli scelti in Canali. Dal passo 3 preset,
 > impostazioni e ultimo preset usato restano nella flash (ultimi 256 KB del chip, fuori dal banco TONE3000:
-> `storage.cpp`, `flash_raw.cpp`, prova al computer in `tools/storage_test.cpp`). Il resto di
+> `storage.cpp`, `flash_raw.cpp`, prova al computer in `tools/storage_test.cpp`). Dal passo 4 l'audio ha gate completo, rampe di 15 ms
+> e dissolvenza al cambio di modello (`dsp.h`, prova in `tools/dsp_test.cpp`). Il resto di
 > questo README descrive il pedale TONE3000 originale.
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs

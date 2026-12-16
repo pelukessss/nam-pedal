@@ -28,6 +28,17 @@ namespace t3k_pedal {
 constexpr float kInputLevelDbu  = 2.2f;
 constexpr float kOutputLevelDbu = 2.2f;
 
+// Internal settings kept open until the hardware tests (project document,
+// "Da decidere"). Not on the screen.
+//   kGateAfterModel  false: input -> gate -> model (TONE3000 order);
+//                    true:  input -> model -> gate -> EQ.
+//   kRampMs          the spec's 10-20 ms ramps on gain, volume, master, EQ.
+//   kChannelFadeMs   fade out / in around a model change (CH 1/CH 2, preset):
+//                    option (a) of the spec, 5-10 ms.
+constexpr bool  kGateAfterModel = false;
+constexpr float kRampMs         = 15.0f;
+constexpr float kChannelFadeMs  = 5.0f;
+
 namespace pins {
 using daisy::Pin;
 namespace seed = daisy::seed;

@@ -34,10 +34,13 @@
 //                       -18 dB target (unity without data).
 //
 // Interface (step 2): the screens, pages and gestures of the spec, in ui.*.
-// Applied to the audio so far: bypass, gain, volume, master, input
-// calibration and preset input, EQ, gate threshold, channel model and CH 2
-// level, screen brightness. Gate times, crossfades and 10-20 ms ramps come
-// in step 4.
+//
+// Audio (step 4): input calibration -> preset input -> gate (threshold,
+// attack, release, hysteresis, Misura) -> model gain -> NAM [-> NAM 2 | IR]
+// -> EQ -> volume x CH 2 level x master. Gain, volume, master, inputs and EQ
+// ramp in kRampMs; a model change (CH 1/CH 2, preset) fades out and back in
+// around the load. The open points of the spec are constants in
+// t3k_pedal.h (gate position, ramp and fade times).
 //
 // Storage (step 3): presets, global settings and the last preset used live
 // in the last 256 KB of the QSPI chip (storage.*, written through flash_raw.*
@@ -47,6 +50,7 @@
 #include "daisy_seed.h"
 #include "t3k_pedal.h"
 #include "eq3band.h"
+#include "dsp.h"
 #include "controls.h"
 #include "st7789.h"
 #include "canvas.h"
@@ -142,7 +146,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.3";
+static constexpr const char* kFirmwareVersion = "0.4";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -197,11 +201,13 @@ static void OnUsbReceive(uint8_t* buf, uint32_t* len)
     }
 }
 
-// Targets written by the main loop; the audio callback glides to them (see
-// Smooth) so encoder steps don't click.
-static volatile float in_gain       = 1.0f; // calibration + preset input
-static volatile float gain          = 1.0f; // model gain, after the gate
+// Targets written by the main loop; the audio callback ramps to them in
+// kRampMs (see Ramp) so encoder steps don't click.
+static volatile float cal_gain      = 1.0f; // input calibration (Sistema)
+static volatile float trim_gain     = 1.0f; // preset input
+static volatile float gain          = 1.0f; // model gain
 static volatile float volume        = 1.0f; // preset volume x CH 2 level x master
+static volatile float eq_db[3]      = {0.0f, 0.0f, 0.0f}; // bass, mid, treble; 0 when off
 // true while the relay puts the pedal in circuit. The callback runs the
 // chain only then; in bypass the relay routes the input jack to the output
 // jack and the DSP output is not heard.
@@ -209,7 +215,7 @@ static volatile bool  effect_active = false;
 // Anti-pop: the main loop sets out_target to 0 before switching the relay
 // and back to 1 once the contacts have settled; the callback ramps
 // out_level to it in kMuteRampMs.
-static constexpr float kMuteRampMs = 5.0f;
+static constexpr float kMuteRampMs = t3k_pedal::kChannelFadeMs;
 static volatile float  out_target  = 0.0f;
 static volatile float  out_level   = 0.0f;
 
@@ -270,77 +276,23 @@ static volatile float g_ir_gain   = 1.0f;  // gain staging, see IrGain
 
 // ── Noise gate ────────────────────────────────────────────────────────────
 //
-// Power-domain envelope follower with hold-time state machine, matching the
-// plugin's Trigger/Gain design but without per-sample log10/pow:
-//   - Threshold pre-converted to power in the control loop from the
-//     NOISE_GATE_THRESHOLD knob; fully CCW sets threshold to 0 (off).
-//   - Gate gain tracked in linear space; no dB conversion per sample.
-//   - Operates on the raw input (before the gain knob) so the threshold is
-//     gain-independent.
-//   - Signal chain: input → [gate] → × gain → NAM → [NAM 2 | IR] → EQ → output.
+// The spec's gate (pages Gate and Gate e ingresso): threshold, attack,
+// release, hysteresis and what it measures.
+//   - Power envelope over ~5 ms of the measured signal.
+//   - Opens when the envelope reaches the threshold, closes when it falls
+//     below threshold - hysteresis: no chatter on a decaying note.
+//   - Gain moves linearly: 0 -> 1 in "attack", 1 -> 0 in "release".
+//   - "Misura": Ingresso = the pedal's input (after the calibration),
+//     Blocco = the signal entering the gate (after the preset input, or the
+//     model's output when the gate sits after the model; kGateAfterModel).
+//   - Off: the gain goes back to 1 at the attack rate.
+// Parameters are written by the main loop (GateParams) and picked up once
+// per block.
 
-struct NoiseGate
-{
-    float    level      = 0.0f; // power envelope
-    float    gain       = 0.0f; // current gate gain [0, 1]
-    uint32_t held       = 0;    // samples spent holding open
-    bool     holding    = false;
-    float    alpha      = 0.0f; // envelope coeff
-    float    beta       = 0.0f; // 1 - alpha
-    float    open_rate  = 0.0f; // gain increase per sample (attack)
-    float    close_rate = 0.0f; // gain decrease per sample (release)
-    uint32_t hold_max   = 0;    // hold duration in samples
-    float    threshold  = 0.0f; // power threshold, written by control loop
-
-    void Init(float sample_rate)
-    {
-        alpha      = expf(-1.0f / (0.005f * sample_rate)); // 5 ms envelope
-        beta       = 1.0f - alpha;
-        open_rate  = 1.0f / (0.002f * sample_rate); // 2 ms attack
-        close_rate = 1.0f / (0.100f * sample_rate); // 100 ms release
-        hold_max   = static_cast<uint32_t>(0.050f * sample_rate); // 50 ms hold
-        threshold  = 1e-6f; // -60 dBFS default
-    }
-
-    inline float Process(float x)
-    {
-        level = alpha * level + beta * (x * x);
-        if(holding)
-        {
-            if(level < threshold)
-            {
-                if(++held >= hold_max)
-                    holding = false;
-            }
-            else
-            {
-                held = 0;
-            }
-        }
-        else
-        {
-            if(level >= threshold)
-            {
-                gain += open_rate;
-                if(gain >= 1.0f)
-                {
-                    gain    = 1.0f;
-                    holding = true;
-                    held    = 0;
-                }
-            }
-            else
-            {
-                gain -= close_rate;
-                if(gain < 0.0f)
-                    gain = 0.0f;
-            }
-        }
-        return x * gain;
-    }
-};
-
+static GateParams gate_params; // main loop -> callback
 static NAM_DTCM NoiseGate gate;
+// The pedal's input after the calibration, for "Misura: Ingresso".
+static NAM_DTCM float     det_in[NAM_A2LITE_MAX_BUFFER_SIZE];
 
 // ── Capture metadata and gain staging ─────────────────────────────────────
 //
@@ -949,6 +901,9 @@ static inline const float* ProcessChain(size_t num_frames)
         out = mono_in;
     }
 
+    if(t3k_pedal::kGateAfterModel)
+        gate.Process(out, gate.p.measure_input ? det_in : out, num_frames);
+
     // Tone stack on the finished chain.
     for(size_t i = 0; i < num_frames; i++)
         out[i] = eq.Process(out[i]);
@@ -957,22 +912,12 @@ static inline const float* ProcessChain(size_t num_frames)
 
 // ── Audio callback ────────────────────────────────────────────────────────
 
-// Glide a control value toward its target once per callback (~10 ms time
-// constant at 1 ms blocks) and ramp linearly across the block, so a step
-// on an encoder never jumps. The full 10-20 ms ramps of the spec come with
-// the rest of the audio work in step 4.
-static constexpr float kSmoothCoef = 0.1f;
-static float           in_gain_now = 1.0f;
-static float           gain_now    = 1.0f;
-static float           volume_now  = 1.0f;
-
-static inline float Smooth(float& now, float target)
-{
-    now += (target - now) * kSmoothCoef;
-    if(fabsf(target - now) < 1e-5f)
-        now = target;
-    return now;
-}
+// The spec's ramps: when a target moves, the value goes there in a straight
+// line over kRampMs (one step per callback, interpolated across the block),
+// so an encoder step never jumps and a big change doesn't crawl.
+static Ramp  cal_ramp, trim_ramp, gain_ramp, volume_ramp;
+static Ramp  eq_ramp[3] = {{0.0f, 0.0f, 0.0f, 0}, {0.0f, 0.0f, 0.0f, 0}, {0.0f, 0.0f, 0.0f, 0}};
+static float eq_set[3] = {0.0f, 0.0f, 0.0f}; // what the EQ's coefficients hold
 
 static void AudioCallback(AudioHandle::InterleavingInputBuffer  in,
                           AudioHandle::InterleavingOutputBuffer out,
@@ -982,13 +927,33 @@ static void AudioCallback(AudioHandle::InterleavingInputBuffer  in,
     cb_count++;
     size_t num_frames = size / 2;
     const float inv_n = 1.0f / (float)num_frames;
+    const int   ramp_blocks
+        = (int)(t3k_pedal::kRampMs * 0.001f * hw.AudioSampleRate() * inv_n + 0.5f);
 
-    const float i0 = in_gain_now, i1 = Smooth(in_gain_now, in_gain);
-    const float g0 = gain_now, g1 = Smooth(gain_now, gain);
-    const float v0 = volume_now, v1 = Smooth(volume_now, volume);
-    const float i_step = (i1 - i0) * inv_n;
-    const float g_step = (g1 - g0) * inv_n;
-    const float v_step = (v1 - v0) * inv_n;
+    const float c0 = cal_ramp.now, c1 = cal_ramp.Next(cal_gain, ramp_blocks);
+    const float t0 = trim_ramp.now, t1 = trim_ramp.Next(trim_gain, ramp_blocks);
+    const float g0 = gain_ramp.now, g1 = gain_ramp.Next(gain, ramp_blocks);
+    const float v0 = volume_ramp.now, v1 = volume_ramp.Next(volume, ramp_blocks);
+    const float c_step = (c1 - c0) * inv_n, t_step = (t1 - t0) * inv_n;
+    const float g_step = (g1 - g0) * inv_n, v_step = (v1 - v0) * inv_n;
+
+    // EQ: ramp the band gains in dB and recompute a band's coefficients
+    // only while it moves (a few trig calls per block).
+    for(int b = 0; b < 3; b++)
+    {
+        const float db = eq_ramp[b].Next(eq_db[b], ramp_blocks);
+        if(db != eq_set[b])
+        {
+            eq_set[b] = db;
+            if(b == 0)
+                eq.SetBass(db);
+            else if(b == 1)
+                eq.SetMid(db);
+            else
+                eq.SetTreble(db);
+        }
+    }
+    gate.p = gate_params;
 
     // Anti-pop mute ramp, per sample.
     const float mute_step = 1.0f / (kMuteRampMs * 0.001f * hw.AudioSampleRate());
@@ -996,24 +961,28 @@ static void AudioCallback(AudioHandle::InterleavingInputBuffer  in,
     float       mute      = out_level;
     float       pk_in = 0.0f, pk_out = 0.0f;
 
-    // Input with calibration, into mono_in.
-    float ig = i0;
+    // Input: calibration (det_in, the IN meter), then the preset input.
+    float cg = c0, tg = t0;
     for(size_t i = 0; i < num_frames; i++)
     {
-        ig += i_step;
-        const float x = in[i * 2] * ig;
+        cg += c_step;
+        tg += t_step;
+        const float x = in[i * 2] * cg;
         pk_in         = fmaxf(pk_in, fabsf(x));
-        mono_in[i]    = x;
+        det_in[i]     = x;
+        mono_in[i]    = x * tg;
     }
 
     const float* src;
     if(model_loaded && effect_active)
     {
+        if(!t3k_pedal::kGateAfterModel)
+            gate.Process(mono_in, gate.p.measure_input ? det_in : mono_in, num_frames);
         float g = g0;
         for(size_t i = 0; i < num_frames; i++)
         {
             g += g_step;
-            mono_in[i] = gate.Process(mono_in[i]) * g;
+            mono_in[i] *= g;
         }
         src = ProcessChain(num_frames);
     }
@@ -1105,8 +1074,10 @@ static const char* ModelNameAt(int i)
 // What the audio currently runs, to apply only changes.
 struct Applied
 {
-    float bass = 99.0f, mid = 99.0f, treble = 99.0f;
-    float gate_db   = 1.0f;
+    bool     gate_on  = false;
+    int8_t   gate_thr = 1;
+    uint8_t  gate_hys = 255, gate_att = 0, gate_src = 255;
+    uint16_t gate_rel = 0;
     int   brightness = -1;
     int   pending_model = -1;
     uint32_t pending_t  = 0;
@@ -1197,28 +1168,39 @@ static void ApplySound(Applied& a, uint32_t now)
     // Bypass through the relay.
     bypass.Request(ui.Active());
 
-    // Levels. Gain, volume, master, input in dB from the spec's ranges.
-    in_gain = DbToGain((float)(g.in_cal + p.in_trim));
-    gain    = DbToGain((float)p.gain);
-    volume  = DbToGain((float)(p.volume + g.master + (ch ? p.level_b : 0)));
+    // Levels in dB from the spec's ranges; the callback ramps them.
+    cal_gain  = DbToGain((float)g.in_cal);
+    trim_gain = DbToGain((float)p.in_trim);
+    gain      = DbToGain((float)p.gain);
+    volume    = DbToGain((float)(p.volume + g.master + (ch ? p.level_b : 0)));
 
-    // EQ (±12 dB), flat when switched off.
-    const float bass = p.eq_on ? p.bass : 0.0f, mid = p.eq_on ? p.mid : 0.0f,
-                treble = p.eq_on ? p.treble : 0.0f;
-    if(bass != a.bass)
-        eq.SetBass(a.bass = bass);
-    if(mid != a.mid)
-        eq.SetMid(a.mid = mid);
-    if(treble != a.treble)
-        eq.SetTreble(a.treble = treble);
+    // EQ (±12 dB), flat when switched off; ramped in the callback too.
+    eq_db[0] = p.eq_on ? p.bass : 0.0f;
+    eq_db[1] = p.eq_on ? p.mid : 0.0f;
+    eq_db[2] = p.eq_on ? p.treble : 0.0f;
 
-    // Gate threshold (power domain, 0 = off). Attack, release, hysteresis
-    // and the "Misura" source come with the full gate in step 4.
-    const float gdb = p.gate_on ? (float)p.gate_thr : 1.0f;
-    if(gdb != a.gate_db)
+    // Gate.
+    if(p.gate_on != a.gate_on || p.gate_thr != a.gate_thr || p.gate_hys != a.gate_hys
+       || p.gate_att != a.gate_att || p.gate_rel != a.gate_rel
+       || p.gate_src != a.gate_src)
     {
-        gate.threshold = p.gate_on ? powf(10.0f, gdb / 10.0f) : 0.0f;
-        a.gate_db      = gdb;
+        a.gate_on  = p.gate_on;
+        a.gate_thr = p.gate_thr;
+        a.gate_hys = p.gate_hys;
+        a.gate_att = p.gate_att;
+        a.gate_rel = p.gate_rel;
+        a.gate_src = p.gate_src;
+        const float sr = hw.AudioSampleRate();
+        GateParams  gp;
+        gp.enabled       = p.gate_on;
+        gp.thr_open      = powf(10.0f, p.gate_thr / 10.0f);
+        gp.thr_close     = powf(10.0f, (p.gate_thr - p.gate_hys) / 10.0f);
+        gp.att_step      = 1.0f / (p.gate_att * 0.001f * sr);
+        gp.rel_step      = 1.0f / (p.gate_rel * 0.001f * sr);
+        gp.measure_input = p.gate_src == 0;
+        __disable_irq(); // the callback copies it whole
+        gate_params = gp;
+        __enable_irq();
     }
 
     // Screen brightness.
@@ -1228,14 +1210,19 @@ static void ApplySound(Applied& a, uint32_t now)
         a.brightness = g.brightness;
     }
 
-    // Model of the active channel. Crossfades between models: step 4.
+    // Model of the active channel: fade out, load, fade in (kChannelFadeMs,
+    // option (a) of the spec). With the same model on both channels only
+    // the level moves. The wait for the selection to settle applies only on
+    // the Canali page, where turning E1/E2 walks through the models.
     const int model = p.model[ch];
     if(model != a.pending_model)
     {
         a.pending_model = model;
         a.pending_t     = now;
     }
-    if(model != current_preset && model < num_models && now - a.pending_t >= kModelSettleMs)
+    const bool settled
+        = ui.CurrentScreen() != Screen::CHANNELS || now - a.pending_t >= kModelSettleMs;
+    if(model != current_preset && model < num_models && settled)
     {
         storage::Record* rec = PendingSave(now);
         const bool       ok  = MutedWork(model, rec);
@@ -1299,7 +1286,7 @@ int main(void)
         (unsigned)kConvBlock,
         (unsigned long)kMaxIrLen);
     eq.Init(hw.AudioSampleRate());
-    gate.Init(hw.AudioSampleRate()); // threshold -60 dBFS until step 4
+    gate.Init(hw.AudioSampleRate());
 
     // Interface state: presets, settings and the last preset used come back
     // from flash (defaults on the first boot). The models are the bank's
