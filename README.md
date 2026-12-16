@@ -2,9 +2,10 @@
 
 > **Questo fork (pedale NAM su piattaforma Daisy Seed3 comune).** Il firmware qui è adattato all'hardware del
 > progetto: schermo ST7789 320×240 su SPI1, 3 encoder (D16-D24), 2 footswitch (D0, D1; tenuto 800 ms), relè del
-> bypass (D3), watchdog IWDG1 (~300 ms). I pin sono in `t3k_pedal.h`. Passo 1 (base hardware): all'avvio compare
-> una schermata di prova; FS1 = bypass, FS2 = CH 1/CH 2 (solo a schermo), E1 = gain, E2 = volume, E3 gira = scorre
-> i preset e premuto = carica. Motore NAM, banco preset e app di caricamento restano quelli TONE3000. Il resto di
+> bypass (D3), watchdog IWDG1 (~300 ms). I pin sono in `t3k_pedal.h`. Dal passo 2 l'interfaccia segue la
+> specifica del documento di progetto (schermata PLAY, pagine, Salva, Nome, cambio preset e lista con i
+> footswitch); `tools/ui_preview.cpp` disegna le schermate al computer. Motore NAM, banco dei modelli e app di
+> caricamento restano quelli TONE3000: le voci del banco sono i modelli scelti in Canali. Il resto di
 > questo README descrive il pedale TONE3000 originale.
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs

@@ -33,21 +33,19 @@
 //   loudness normalize  the last NAM block always: capture loudness ->
 //                       -18 dB target (unity without data).
 //
-// Controls (step 1, hardware bring-up; the full interface of the project
-// document comes in step 2):
-//   FS1 press   bypass on/off through the relay, with an anti-pop mute
-//   FS2 press   channel CH 1 / CH 2 (shown only: channels come in step 4)
-//   E1 turn     model gain, -20..+20 dB
-//   E2 turn     output volume, -30..+6 dB
-//   E3 turn     scroll the presets in the bank; E3 press loads the one shown
-//   every other gesture is only shown on the test screen
-// Noise gate fixed at -60 dBFS, EQ flat, until step 4.
+// Interface (step 2): the screens, pages and gestures of the spec, in ui.*.
+// Applied to the audio so far: bypass, gain, volume, master, input
+// calibration and preset input, EQ, gate threshold, channel model and CH 2
+// level, screen brightness. Gate times, crossfades and 10-20 ms ramps come
+// in step 4; presets and settings are kept in flash from step 3.
 
 #include "daisy_seed.h"
 #include "t3k_pedal.h"
 #include "eq3band.h"
 #include "controls.h"
 #include "st7789.h"
+#include "canvas.h"
+#include "ui.h"
 #include "watchdog.h"
 #include <algorithm>
 #include <cstdio>
@@ -137,7 +135,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.1-passo1";
+static constexpr const char* kFirmwareVersion = "0.2";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -161,10 +159,11 @@ static inline void KeepAlive()
 // Currently loaded preset (index into the bank).
 static volatile int current_preset = 0;
 
-// Set from the audio callback when |sample| crosses the clip threshold;
-// consumed by the main loop (shown on the test screen; meters come later).
-static constexpr float kClipThreshold = 0.98f;
-static volatile bool   clip_detected  = false;
+// Peak levels for the IN and OUT meters: the callback raises them, the main
+// loop reads and clears them each frame. IN is after the input calibration,
+// OUT after volume, channel level and master.
+static volatile float peak_in  = 0.0f;
+static volatile float peak_out = 0.0f;
 
 static NAM_DTCM Eq3Band eq;
 
@@ -193,8 +192,9 @@ static void OnUsbReceive(uint8_t* buf, uint32_t* len)
 
 // Targets written by the main loop; the audio callback glides to them (see
 // Smooth) so encoder steps don't click.
-static volatile float gain          = 1.0f;
-static volatile float volume        = 1.0f;
+static volatile float in_gain       = 1.0f; // calibration + preset input
+static volatile float gain          = 1.0f; // model gain, after the gate
+static volatile float volume        = 1.0f; // preset volume x CH 2 level x master
 // true while the relay puts the pedal in circuit. The callback runs the
 // chain only then; in bypass the relay routes the input jack to the output
 // jack and the DSP output is not heard.
@@ -939,6 +939,7 @@ static inline const float* ProcessChain(size_t num_frames)
 // on an encoder never jumps. The full 10-20 ms ramps of the spec come with
 // the rest of the audio work in step 4.
 static constexpr float kSmoothCoef = 0.1f;
+static float           in_gain_now = 1.0f;
 static float           gain_now    = 1.0f;
 static float           volume_now  = 1.0f;
 
@@ -959,8 +960,10 @@ static void AudioCallback(AudioHandle::InterleavingInputBuffer  in,
     size_t num_frames = size / 2;
     const float inv_n = 1.0f / (float)num_frames;
 
+    const float i0 = in_gain_now, i1 = Smooth(in_gain_now, in_gain);
     const float g0 = gain_now, g1 = Smooth(gain_now, gain);
     const float v0 = volume_now, v1 = Smooth(volume_now, volume);
+    const float i_step = (i1 - i0) * inv_n;
     const float g_step = (g1 - g0) * inv_n;
     const float v_step = (v1 - v0) * inv_n;
 
@@ -968,57 +971,53 @@ static void AudioCallback(AudioHandle::InterleavingInputBuffer  in,
     const float mute_step = 1.0f / (kMuteRampMs * 0.001f * hw.AudioSampleRate());
     const float mute_to   = out_target;
     float       mute      = out_level;
+    float       pk_in = 0.0f, pk_out = 0.0f;
 
+    // Input with calibration, into mono_in.
+    float ig = i0;
+    for(size_t i = 0; i < num_frames; i++)
+    {
+        ig += i_step;
+        const float x = in[i * 2] * ig;
+        pk_in         = fmaxf(pk_in, fabsf(x));
+        mono_in[i]    = x;
+    }
+
+    const float* src;
     if(model_loaded && effect_active)
     {
         float g = g0;
         for(size_t i = 0; i < num_frames; i++)
         {
-            float x = in[i * 2];
-            if(fabsf(x) >= kClipThreshold)
-                clip_detected = true;
             g += g_step;
-            mono_in[i] = gate.Process(x) * g;
+            mono_in[i] = gate.Process(mono_in[i]) * g;
         }
-
-        const float* chain_out = ProcessChain(num_frames);
-
-        float v = v0;
-        for(size_t i = 0; i < num_frames; i++)
-        {
-            v += v_step;
-            mute += mute < mute_to ? mute_step : (mute > mute_to ? -mute_step : 0.0f);
-            mute = fminf(1.0f, fmaxf(0.0f, mute));
-            float s = chain_out[i] * v;
-            if(fabsf(s) >= kClipThreshold)
-                clip_detected = true;
-            s *= mute;
-            out[i * 2]     = s;
-            out[i * 2 + 1] = s;
-        }
+        src = ProcessChain(num_frames);
     }
     else
     {
         // Relay bypass (the jacks are wired straight through, this output
         // is not heard) or no model loaded: pass the input through.
-        float v = v0;
-        for(size_t i = 0; i < num_frames; i++)
-        {
-            float x = in[i * 2];
-            if(fabsf(x) >= kClipThreshold)
-                clip_detected = true;
-            v += v_step;
-            mute += mute < mute_to ? mute_step : (mute > mute_to ? -mute_step : 0.0f);
-            mute = fminf(1.0f, fmaxf(0.0f, mute));
-            float s = x * v;
-            if(fabsf(s) >= kClipThreshold)
-                clip_detected = true;
-            s *= mute;
-            out[i * 2]     = s;
-            out[i * 2 + 1] = s;
-        }
+        src = mono_in;
+    }
+
+    float v = v0;
+    for(size_t i = 0; i < num_frames; i++)
+    {
+        v += v_step;
+        mute += mute < mute_to ? mute_step : (mute > mute_to ? -mute_step : 0.0f);
+        mute = fminf(1.0f, fmaxf(0.0f, mute));
+        float s = src[i] * v;
+        pk_out  = fmaxf(pk_out, fabsf(s));
+        s *= mute;
+        out[i * 2]     = s;
+        out[i * 2 + 1] = s;
     }
     out_level = mute;
+    if(pk_in > peak_in)
+        peak_in = pk_in;
+    if(pk_out > peak_out)
+        peak_out = pk_out;
 
     const uint32_t elapsed = DWT->CYCCNT - cyc0;
     cb_cycles              = elapsed;
@@ -1050,108 +1049,100 @@ static void CopyCodeToItcm()
 __attribute__((section(".preinit_array"), used)) static void (*const
     copy_code_to_itcm_entry)() = CopyCodeToItcm;
 
-// ── Hardware test screen ──────────────────────────────────────────────────
+// ── Interface ─────────────────────────────────────────────────────────────
 //
-// Step 1 shows everything the bring-up needs on one page: preset, bypass and
-// channel, gain and volume, the last gesture, live button states, watchdog
-// and audio load, plus three colour swatches to check the panel's colour
-// order and inversion. The PLAY screen and the pages of the spec replace it
-// in step 2. Each line is redrawn only when its text changes.
+// Ui (ui.h) draws the screens of the spec into a framebuffer in SDRAM and
+// keeps the presets and global settings; the loop below applies them to
+// the audio. Two 150 KB buffers: the frame being drawn and a copy of what
+// the panel shows, so only changed rows go over SPI.
 
-namespace {
+static Ui ui;
+static uint16_t DSY_SDRAM_BSS frame_px[Canvas::kWidth * Canvas::kHeight];
+static uint16_t DSY_SDRAM_BSS shown_px[Canvas::kWidth * Canvas::kHeight];
 
-constexpr uint16_t kBlack  = Rgb(0, 0, 0);
-constexpr uint16_t kWhite  = Rgb(255, 255, 255);
-constexpr uint16_t kGrey   = Rgb(120, 120, 120);
-constexpr uint16_t kGreen  = Rgb(40, 200, 80);
-constexpr uint16_t kAmber  = Rgb(255, 176, 0);
-constexpr uint16_t kRed    = Rgb(230, 40, 40);
-constexpr uint16_t kBlue   = Rgb(40, 90, 230);
-constexpr uint16_t kTitleBg = Rgb(20, 40, 90);
+// Model names for the Canali page: the bank's entry names.
+static constexpr int kMaxModels = 16;
+static char          model_names[kMaxModels][33];
+static int           num_models = 0;
 
-constexpr int kNumLines = 9;
-
-struct Line
+static void InitModelNames()
 {
-    int            y;
-    const FontDef* font;
+    num_models = (int)GetBankNumPresets();
+    if(num_models > kMaxModels)
+        num_models = kMaxModels;
+    for(int i = 0; i < num_models; i++)
+        GetPresetName(i, model_names[i], sizeof(model_names[i]));
+}
+
+static const char* ModelNameAt(int i)
+{
+    return (i >= 0 && i < num_models) ? model_names[i] : "";
+}
+
+// What the audio currently runs, to apply only changes.
+struct Applied
+{
+    float bass = 99.0f, mid = 99.0f, treble = 99.0f;
+    float gate_db   = 1.0f;
+    int   brightness = -1;
+    int   pending_model = -1;
+    uint32_t pending_t  = 0;
 };
-const Line kLines[kNumLines] = {
-    {30, &Font_11x18},  // 0 preset
-    {52, &Font_11x18},  // 1 state + channel
-    {74, &Font_11x18},  // 2 gain / volume
-    {98, &Font_7x10},   // 3 preset scroll
-    {114, &Font_7x10},  // 4 last gesture
-    {130, &Font_7x10},  // 5 buttons
-    {146, &Font_7x10},  // 6 watchdog
-    {162, &Font_7x10},  // 7 audio load
-    {178, &Font_7x10},  // 8 messages
-};
 
-char     shown[kNumLines][64];
-uint16_t shown_fg[kNumLines];
+// A model change waits until the selection has been still for this long,
+// so turning through the models on the Canali page doesn't load each one.
+static constexpr uint32_t kModelSettleMs = 250;
 
-void DrawLine(int i, const char* text, uint16_t fg)
+static void ApplySound(Applied& a, uint32_t now)
 {
-    if(strcmp(shown[i], text) == 0 && shown_fg[i] == fg)
-        return;
-    const Line& l = kLines[i];
-    const int   w = lcd.DrawText(8, l.y, text, *l.font, 1, fg, kBlack);
-    // Clear what the previous, longer text left behind.
-    const int old_w = St7789::TextWidth(shown[i], *l.font, 1);
-    if(old_w > w)
-        lcd.FillRect(8 + w, l.y, old_w - w, l.font->FontHeight, kBlack);
-    snprintf(shown[i], sizeof(shown[i]), "%s", text);
-    shown_fg[i] = fg;
-}
+    const Preset&  p = ui.Sound();
+    const Globals& g = ui.Glob();
+    const int      ch = ui.Channel();
 
-void DrawStaticScreen()
-{
-    lcd.Fill(kBlack);
-    lcd.FillRect(0, 0, St7789::kWidth, 24, kTitleBg);
-    lcd.DrawText(8, 3, "NAM Seed3 - prova hardware", Font_11x18, 1, kWhite, kTitleBg);
-    // Colour swatches: each label must match its colour. Wrong order means
-    // the BGR bit, a negative means the inversion setting (see st7789.cpp).
-    const struct
+    // Bypass through the relay.
+    bypass.Request(ui.Active());
+
+    // Levels. Gain, volume, master, input in dB from the spec's ranges.
+    in_gain = DbToGain((float)(g.in_cal + p.in_trim));
+    gain    = DbToGain((float)p.gain);
+    volume  = DbToGain((float)(p.volume + g.master + (ch ? p.level_b : 0)));
+
+    // EQ (±12 dB), flat when switched off.
+    const float bass = p.eq_on ? p.bass : 0.0f, mid = p.eq_on ? p.mid : 0.0f,
+                treble = p.eq_on ? p.treble : 0.0f;
+    if(bass != a.bass)
+        eq.SetBass(a.bass = bass);
+    if(mid != a.mid)
+        eq.SetMid(a.mid = mid);
+    if(treble != a.treble)
+        eq.SetTreble(a.treble = treble);
+
+    // Gate threshold (power domain, 0 = off). Attack, release, hysteresis
+    // and the "Misura" source come with the full gate in step 4.
+    const float gdb = p.gate_on ? (float)p.gate_thr : 1.0f;
+    if(gdb != a.gate_db)
     {
-        const char* name;
-        uint16_t    color;
-    } sw[3] = {{"ROSSO", Rgb(255, 0, 0)}, {"VERDE", Rgb(0, 255, 0)}, {"BLU", Rgb(0, 0, 255)}};
-    for(int i = 0; i < 3; i++)
-    {
-        const int x = 8 + i * 104;
-        lcd.FillRect(x, 200, 96, 32, sw[i].color);
-        lcd.DrawText(x + 4, 211, sw[i].name, Font_7x10, 1, kWhite, sw[i].color);
+        gate.threshold = p.gate_on ? powf(10.0f, gdb / 10.0f) : 0.0f;
+        a.gate_db      = gdb;
     }
-    for(int i = 0; i < kNumLines; i++)
-        shown[i][0] = '\0';
-}
 
-const char* ControlName(Control c)
-{
-    switch(c)
+    // Screen brightness.
+    if(g.brightness != a.brightness)
     {
-        case Control::E1: return "E1";
-        case Control::E2: return "E2";
-        case Control::E3: return "E3";
-        case Control::FS1: return "FS1";
-        case Control::FS2: return "FS2";
+        lcd.SetBrightness(g.brightness / 100.0f);
+        a.brightness = g.brightness;
     }
-    return "?";
-}
 
-const char* GestureName(Gesture g)
-{
-    switch(g)
+    // Model of the active channel. Crossfades between models: step 4.
+    const int model = p.model[ch];
+    if(model != a.pending_model)
     {
-        case Gesture::TURN: return "girato";
-        case Gesture::PRESS: return "premuto";
-        case Gesture::HOLD: return "tenuto";
+        a.pending_model = model;
+        a.pending_t     = now;
     }
-    return "?";
+    if(model != current_preset && model < num_models && now - a.pending_t >= kModelSettleMs)
+        SwitchToPresetMuted(model);
 }
-
-} // namespace
 
 int main(void)
 {
@@ -1175,10 +1166,9 @@ int main(void)
         = reinterpret_cast<volatile uint32_t*>(0xE000EF3C);
     *FPDSCR |= (1U << 24) | (1U << 25);
 
+    // Screen up with a blank frame; the backlight comes on with the first
+    // real frame.
     lcd.Init();
-    lcd.Fill(kBlack);
-    lcd.DrawText(8, 100, "Avvio...", Font_11x18, 1, kWhite, kBlack);
-    lcd.SetBacklight(true);
 
     // Always init USB CDC so the DFU serial command works regardless of LOGGING.
     hw.StartLog(false);
@@ -1211,11 +1201,12 @@ int main(void)
     eq.Init(hw.AudioSampleRate());
     gate.Init(hw.AudioSampleRate()); // threshold -60 dBFS until step 4
 
-    // Boot preset: the first one for now; step 3 restores the last used.
+    // Boot model: CH 1 of preset P01 (its default model is the bank's
+    // first entry); step 3 restores the last preset used.
     current_preset = 0;
-    LOG("Loading preset from bank at 0x%08lX", (unsigned long)MODEL_BANK_ADDR);
+    LOG("Loading model from bank at 0x%08lX", (unsigned long)MODEL_BANK_ADDR);
     model_loaded = LoadPreset((uint32_t)current_preset);
-    LOG("Preset load: %s", model_loaded ? "OK" : "FAILED");
+    LOG("Model load: %s", model_loaded ? "OK" : "FAILED");
 
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CYCCNT = 0;
@@ -1259,37 +1250,35 @@ int main(void)
 
     Controls::Init();
 
+    // Interface. Presets start at their defaults until step 3 stores them;
+    // the models are the bank's entries.
+    InitModelNames();
+    ui.Init(num_models, ModelNameAt, System::GetNow());
+    ui.SetSystemInfo(kFirmwareVersion, watchdog::ResetCount());
+
     // Power-on: effect active (spec: "All'accensione ... effetto attivo").
     // After a watchdog reset stay in bypass, as the watchdog table says, so
     // a fault that keeps recurring can't leave the signal chopped up.
     if(watchdog::LastResetWasWatchdog())
+    {
+        ui.ToggleBypass();
         out_target = 1.0f; // relay stays off; just unmute the passthrough
-    else
-        bypass.Request(true);
+    }
 
-    // UI state for the test screen.
-    int      gain_db    = 0;   // -20..+20
-    int      volume_db  = 0;   // -30..+6
-    int      channel    = 1;   // 1 or 2, display only in step 1
-    int      scroll     = -1;  // preset shown while scrolling with E3, -1 = none
-    uint32_t scroll_t   = 0;
-    char     last_gesture[32] = "-";
-    char     message[64]      = "";
-    uint32_t message_until    = 0;
-    uint32_t clip_until       = 0;
-    uint32_t last_draw        = 0;
+    Applied  applied;
+    Meters   meters;
+    uint32_t last_draw   = 0;
+    bool     first_frame = true;
 #ifdef LOGGING
     uint32_t last_print = System::GetNow();
 #endif
-    static constexpr uint32_t kScrollTimeoutMs = 8000;
-    static constexpr uint32_t kMessageMs       = 1300;
-    static constexpr uint32_t kDrawPeriodMs    = 33; // ~30 fps
-
-    DrawStaticScreen();
+    static constexpr uint32_t kDrawPeriodMs = 33;    // ~30 fps
+    static constexpr float    kMeterFall    = 0.85f; // per frame, ~ -40 dB/s
+    Canvas                    canvas(frame_px);
 
     for(;;)
     {
-        const uint32_t now = System::GetNow();
+        uint32_t now = System::GetNow();
         watchdog::KickIfAlive(cb_count);
 
         if(dfu_requested)
@@ -1299,8 +1288,10 @@ int main(void)
             out_target = 0.0f;
             System::Delay(kMuteTimeoutMs);
             relay.Write(false);
-            lcd.Fill(kBlack);
-            lcd.DrawText(8, 100, "Aggiornamento firmware", Font_11x18, 1, kAmber, kBlack);
+            canvas.Fill(0);
+            canvas.TextIn(0, 110, Canvas::kWidth, "Aggiornamento firmware", Font_11x18,
+                          Hex(0xf0b44a), Align::CENTER);
+            lcd.Flush(frame_px, shown_px);
             System::ResetToBootloader(
                 System::BootloaderMode::DAISY_INFINITE_TIMEOUT);
         }
@@ -1311,137 +1302,31 @@ int main(void)
             PrintBankDirectory();
         }
 
-        // ── Controls ──────────────────────────────────────────────────────
         ControlEvent ev;
         while(Controls::Poll(ev))
-        {
-            if(ev.gesture == Gesture::TURN)
-                snprintf(last_gesture, sizeof(last_gesture), "%s girato %+d",
-                         ControlName(ev.control), ev.delta);
-            else
-                snprintf(last_gesture, sizeof(last_gesture), "%s %s",
-                         ControlName(ev.control), GestureName(ev.gesture));
+            ui.HandleEvent(ev, now);
+        ui.Update(now);
 
-            const int n_presets = (int)GetBankNumPresets();
-            switch(ev.control)
-            {
-                case Control::E1:
-                    if(ev.gesture == Gesture::TURN)
-                    {
-                        gain_db = std::max(-20, std::min(20, gain_db + ev.delta));
-                        gain    = DbToGain((float)gain_db);
-                    }
-                    break;
-                case Control::E2:
-                    if(ev.gesture == Gesture::TURN)
-                    {
-                        volume_db = std::max(-30, std::min(6, volume_db + ev.delta));
-                        volume    = DbToGain((float)volume_db);
-                    }
-                    break;
-                case Control::E3:
-                    if(ev.gesture == Gesture::TURN && n_presets > 0)
-                    {
-                        int from = scroll >= 0 ? scroll : current_preset;
-                        scroll   = ((from + ev.delta) % n_presets + n_presets) % n_presets;
-                        scroll_t = now;
-                    }
-                    else if(ev.gesture == Gesture::PRESS && scroll >= 0)
-                    {
-                        const int target = scroll;
-                        scroll           = -1;
-                        SwitchToPresetMuted(target);
-                        snprintf(message, sizeof(message), "Caricato P%02d%s",
-                                 target + 1, model_loaded ? "" : " (errore)");
-                        message_until = System::GetNow() + kMessageMs;
-                    }
-                    break;
-                case Control::FS1:
-                    if(ev.gesture == Gesture::PRESS)
-                        bypass.Toggle();
-                    break;
-                case Control::FS2:
-                    if(ev.gesture == Gesture::PRESS)
-                        channel = channel == 1 ? 2 : 1;
-                    break;
-            }
-        }
-        if(scroll >= 0 && now - scroll_t >= kScrollTimeoutMs)
-            scroll = -1;
-
+        ApplySound(applied, now);
+        now = System::GetNow(); // a model load may have taken a while
         bypass.Update(now);
 
-        if(clip_detected)
-        {
-            clip_detected = false;
-            clip_until    = now + 300;
-        }
-
-        // ── Screen ────────────────────────────────────────────────────────
         if(now - last_draw >= kDrawPeriodMs)
         {
             last_draw = now;
-            char line[64];
-            char name[33];
-            const bool active = bypass.want_active;
-
-            GetPresetName(current_preset, name, sizeof(name));
-            snprintf(line, sizeof(line), "P%02d %s", current_preset + 1, name);
-            DrawLine(0, line, active ? kGreen : kGrey);
-
-            snprintf(line, sizeof(line), "%-15s CH %d",
-                     active ? "Effetto attivo" : "Bypass", channel);
-            DrawLine(1, line, channel == 1 ? kGreen : kAmber);
-
-            snprintf(line, sizeof(line), "Gain %+d dB  Vol %+d dB", gain_db, volume_db);
-            DrawLine(2, line, kWhite);
-
-            if(scroll >= 0)
-            {
-                GetPresetName(scroll, name, sizeof(name));
-                snprintf(line, sizeof(line), "> P%02d %s - premi E3", scroll + 1, name);
-            }
-            else
-                snprintf(line, sizeof(line), "E3: scorri i preset");
-            DrawLine(3, line, scroll >= 0 ? kAmber : kGrey);
-
-            snprintf(line, sizeof(line), "Ultimo gesto: %s", last_gesture);
-            DrawLine(4, line, kWhite);
-
-            snprintf(line, sizeof(line), "Tasti: E1[%c] E2[%c] E3[%c] FS1[%c] FS2[%c]",
-                     Controls::EncoderDown(0) ? 'X' : ' ',
-                     Controls::EncoderDown(1) ? 'X' : ' ',
-                     Controls::EncoderDown(2) ? 'X' : ' ',
-                     Controls::FootswitchDown(0) ? 'X' : ' ',
-                     Controls::FootswitchDown(1) ? 'X' : ' ');
-            DrawLine(5, line, kWhite);
-
-            const uint32_t resets = watchdog::ResetCount();
-            if(resets == 0)
-                snprintf(line, sizeof(line), "Watchdog attivo - nessun reset");
-            else
-                snprintf(line, sizeof(line), "Watchdog attivo - %lu reset%s",
-                         (unsigned long)resets,
-                         watchdog::LastResetWasWatchdog() ? " (ultimo avvio)" : "");
-            DrawLine(6, line, resets == 0 ? kGreen : kRed);
-
-            snprintf(line, sizeof(line), "Audio %lu%%  max %lu%%  overrun %lu%s",
-                     (unsigned long)(100ull * cb_cycles / kBlockBudgetCycles),
-                     (unsigned long)(100ull * cb_max_cycles / kBlockBudgetCycles),
-                     (unsigned long)cb_overruns,
-                     (int32_t)(clip_until - now) > 0 ? "  CLIP" : "");
-            DrawLine(7, line, (int32_t)(clip_until - now) > 0 ? kRed : kGrey);
-
-            if((int32_t)(message_until - now) > 0)
-                DrawLine(8, message, kBlue);
-            else
-                DrawLine(8, kFirmwareVersion, kGrey);
+            const float pin = peak_in, pout = peak_out;
+            peak_in = peak_out = 0.0f;
+            meters.in  = fmaxf(pin, meters.in * kMeterFall);
+            meters.out = fmaxf(pout, meters.out * kMeterFall);
+            ui.Render(canvas, meters, now);
+            lcd.Flush(frame_px, shown_px, first_frame);
+            first_frame = false;
         }
 
 #ifdef LOGGING
         if(now - last_print >= 1000)
         {
-            LOG("cb=%lu  cycles=%lu (%.1f%%)  max=%lu (%.1f%%)  overruns=%lu  %s  preset=%d",
+            LOG("cb=%lu  cycles=%lu (%.1f%%)  max=%lu (%.1f%%)  overruns=%lu  %s  P%02d model=%d CH%d",
                 (unsigned long)cb_count,
                 (unsigned long)cb_cycles,
                 100.0f * (float)cb_cycles / kBlockBudgetCycles,
@@ -1449,13 +1334,9 @@ int main(void)
                 100.0f * (float)cb_max_cycles / kBlockBudgetCycles,
                 (unsigned long)cb_overruns,
                 effect_active ? "ACTIVE" : "BYPASS",
-                current_preset + 1);
-            LOG("  gain=%+d dB vol=%+d dB  ch=%d  last=%s  dropped=%lu",
-                gain_db,
-                volume_db,
-                channel,
-                last_gesture,
-                (unsigned long)Controls::Dropped());
+                ui.Current() + 1,
+                current_preset + 1,
+                ui.Channel() + 1);
             if(g_ir_loaded)
             {
                 // Per 16-sample engine block; x3 per audio callback.
