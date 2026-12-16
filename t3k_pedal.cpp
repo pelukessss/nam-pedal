@@ -1,5 +1,7 @@
-// t3k_pedal — Neural Amp Modeler firmware for the TONE3000 × Daisy DIY Pedal
-// (T3K Pedal: a Daisy Seed on the nam-pedal-diy board).
+// t3k_pedal — Neural Amp Modeler firmware, adapted from the TONE3000 × Daisy
+// DIY Pedal firmware (MIT, see LICENSE) to the NAM pedal of the common Daisy
+// Seed3 platform: ST7789 LCD, three encoders, two footswitches, bypass relay,
+// watchdog. The audio engine, preset bank and USB commands are TONE3000's.
 //
 // Inference uses the A2-Lite Cortex-M7 engine from tone-3000/nam-a2-engine
 // (git submodule at nam-a2-engine/): dependency-free C with Thumb-2/FPv5
@@ -31,18 +33,24 @@
 //   loudness normalize  the last NAM block always: capture loudness ->
 //                       -18 dB target (unity without data).
 //
-// T3K Pedal controls:
-//   INPUT_GAIN, OUTPUT_VOLUME, BASS, MID, TREBLE, NOISE_GATE_THRESHOLD knobs
-//   FOOTSWITCH = bypass toggle
-//   Noise gate is always active; its threshold is set entirely by the
-//   NOISE_GATE_THRESHOLD knob (fully CCW = off).
-//   ROTARY_1..4 = preset select (rotary switch, one position grounded at a time)
-//   LED_STATUS = lit when active, off when bypassed, blinks while clipping
-//   LED_PRESET_1..4 = lit for the currently selected preset
+// Controls (step 1, hardware bring-up; the full interface of the project
+// document comes in step 2):
+//   FS1 press   bypass on/off through the relay, with an anti-pop mute
+//   FS2 press   channel CH 1 / CH 2 (shown only: channels come in step 4)
+//   E1 turn     model gain, -20..+20 dB
+//   E2 turn     output volume, -30..+6 dB
+//   E3 turn     scroll the presets in the bank; E3 press loads the one shown
+//   every other gesture is only shown on the test screen
+// Noise gate fixed at -60 dBFS, EQ flat, until step 4.
 
 #include "daisy_seed.h"
 #include "t3k_pedal.h"
 #include "eq3band.h"
+#include "controls.h"
+#include "st7789.h"
+#include "watchdog.h"
+#include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <cstring>
 
@@ -129,23 +137,32 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
+static constexpr const char* kFirmwareVersion = "0.1-passo1";
+
 static DaisySeed hw;
+static St7789    lcd;
+static GPIO      relay;
 
-// Order must match T3kPedal::Knob (INPUT_GAIN, OUTPUT_VOLUME, BASS, MID,
-// TREBLE, NOISE_GATE_THRESHOLD) — each entry must be an ADC-capable Seed
-// pin (seed::A0..A11). The PCB wires the pots to ADC_0..ADC_5 in that order.
-static constexpr Pin kKnobPins[6]
-    = {seed::A0, seed::A1, seed::A2, seed::A3, seed::A4, seed::A5};
-static Switch footswitch;
-static Switch rotary1, rotary2, rotary3, rotary4;
-static GPIO   led_status;
-static GPIO   led_preset[4];
+// Whole-callback cycle counts against the 1 ms block deadline (48 frames at
+// 48 kHz, 480,000 cycles at 480 MHz). An overrun is audible as a dropout.
+static constexpr uint32_t kBlockBudgetCycles = 480000;
+static volatile uint32_t  cb_count           = 0; // also the watchdog's sign of life
+static volatile uint32_t  cb_cycles          = 0; // last block
+static volatile uint32_t  cb_max_cycles      = 0;
+static volatile uint32_t  cb_overruns        = 0;
 
-// Currently loaded preset (0-3), driven by the rotary switch position.
+// Refresh the watchdog during long main-loop work (preset loading). It only
+// refreshes while the audio callback keeps running.
+static inline void KeepAlive()
+{
+    watchdog::KickIfAlive(cb_count);
+}
+
+// Currently loaded preset (index into the bank).
 static volatile int current_preset = 0;
 
 // Set from the audio callback when |sample| crosses the clip threshold;
-// consumed by the main loop to drive the status LED's clip blink.
+// consumed by the main loop (shown on the test screen; meters come later).
 static constexpr float kClipThreshold = 0.98f;
 static volatile bool   clip_detected  = false;
 
@@ -174,9 +191,20 @@ static void OnUsbReceive(uint8_t* buf, uint32_t* len)
     }
 }
 
+// Targets written by the main loop; the audio callback glides to them (see
+// Smooth) so encoder steps don't click.
 static volatile float gain          = 1.0f;
 static volatile float volume        = 1.0f;
-static volatile bool  effect_active = true;
+// true while the relay puts the pedal in circuit. The callback runs the
+// chain only then; in bypass the relay routes the input jack to the output
+// jack and the DSP output is not heard.
+static volatile bool  effect_active = false;
+// Anti-pop: the main loop sets out_target to 0 before switching the relay
+// and back to 1 once the contacts have settled; the callback ramps
+// out_level to it in kMuteRampMs.
+static constexpr float kMuteRampMs = 5.0f;
+static volatile float  out_target  = 0.0f;
+static volatile float  out_level   = 0.0f;
 
 // A2-Lite engine memory for the two NAM blocks, placed as the engine's README
 // recommends: captures and instances (head buffer, scratch, layer
@@ -619,6 +647,7 @@ static bool LoadPreset(uint32_t idx)
     LOG("  NAM: %lu bytes", (unsigned long)e.nam_size);
     if(!LoadCapture(0, base + e.nam_offset, e.nam_size))
         return false;
+    KeepAlive();
 
     // ── Block 2: NAM or cabinet IR ────────────────────────────────────────
     // Clear both regardless of what the new preset carries.
@@ -631,12 +660,14 @@ static bool LoadPreset(uint32_t idx)
         if(!LoadCapture(1, base + e.nam2_offset, e.nam2_size))
             return false;
         nam2_loaded = true;
+        KeepAlive();
     }
     else if(e.ir_offset != 0 && e.ir_num_samples > 0)
     {
         if(!LoadIr(e.ir_offset, e.ir_num_samples))
             return false;
         g_ir_loaded = true;
+        KeepAlive();
     }
     else
     {
@@ -649,25 +680,20 @@ static bool LoadPreset(uint32_t idx)
 #ifdef LOGGING
     uint32_t t0 = System::GetNow();
 #endif
+    // ~6,300 samples of silence per capture: tens of ms each, so refresh the
+    // watchdog between them.
     nam_a2lite_prewarm(&nam_inst[0]);
+    KeepAlive();
     if(nam2_loaded)
+    {
         nam_a2lite_prewarm(&nam_inst[1]);
+        KeepAlive();
+    }
     LOG("  preset ready (%lu ms)", (unsigned long)(System::GetNow() - t0));
     return true;
 }
 
 // ── UI helpers ────────────────────────────────────────────────────────────
-
-static void ToggleBypass()
-{
-    effect_active = !effect_active;
-}
-
-static void UpdatePresetLeds(int preset)
-{
-    for(int i = 0; i < 4; i++)
-        led_preset[i].Write(i == preset);
-}
 
 static uint32_t GetBankNumPresets()
 {
@@ -731,36 +757,113 @@ static void PrintBankDirectory()
     hw.PrintLine("T3K-BANK-END");
 }
 
+// Name of preset idx from the bank, for the screen. "(vuoto)" for a preset
+// without a model, "(nessun banco)" when no bank is flashed.
+static void GetPresetName(int idx, char* out, size_t size)
+{
+    const ModelBankHeader* bank
+        = reinterpret_cast<const ModelBankHeader*>(MODEL_BANK_ADDR);
+    if(GetBankNumPresets() == 0 || idx < 0 || (uint32_t)idx >= bank->num_presets)
+    {
+        snprintf(out, size, "(nessun banco)");
+        return;
+    }
+    const PresetEntry& e = reinterpret_cast<const PresetEntry*>(
+        reinterpret_cast<const uint8_t*>(bank) + sizeof(ModelBankHeader))[idx];
+    if(e.nam_size == 0)
+    {
+        snprintf(out, size, "(vuoto)");
+        return;
+    }
+    size_t n = 0;
+    while(n + 1 < size && n < sizeof(e.name) && e.name[n])
+    {
+        out[n] = e.name[n];
+        n++;
+    }
+    out[n] = '\0';
+}
+
 static void SwitchToPreset(int idx)
 {
-    model_loaded = false; // audio falls through to bypass while we reload
+    model_loaded = false; // audio falls through to passthrough while we reload
     System::Delay(3);     // let an in-flight callback finish with the engine
     LOG("Switching to preset %d", idx + 1);
     model_loaded = LoadPreset((uint32_t)idx);
     LOG("Preset load: %s", model_loaded ? "OK" : "FAILED");
     current_preset = idx;
-    UpdatePresetLeds(current_preset);
 }
 
-// Reads the 4 rotary switch position pins. Exactly one should read
-// "pressed" (grounded) at a time; returns -1 if none or more than one
-// read pressed (mid-rotation, or a wiring fault) so callers can ignore
-// the ambiguous reading and keep the last known preset.
-static int ReadRotaryPreset()
+// ── Bypass relay ──────────────────────────────────────────────────────────
+//
+// Anti-pop sequence (project document, "Bypass ibrido a relè"): mute the
+// output, switch the relay, wait for the contacts to settle, ramp back up.
+// The G6K operates in about 3 ms and bounces briefly; 10 ms covers both.
+// The 1 MΩ resistors to ground on the jacks drain any DC.
+
+static constexpr uint32_t kRelaySettleMs  = 10;
+static constexpr uint32_t kMuteTimeoutMs  = 20; // if audio is not running
+
+struct BypassControl
 {
-    bool pressed[4]
-        = {rotary1.Pressed(), rotary2.Pressed(), rotary3.Pressed(), rotary4.Pressed()};
-    int selected = -1;
-    int count    = 0;
-    for(int i = 0; i < 4; i++)
+    enum class Phase
     {
-        if(pressed[i])
+        IDLE,
+        MUTING,   // waiting for out_level to reach 0
+        SETTLING, // relay switched, waiting for the contacts
+    };
+    Phase    phase       = Phase::IDLE;
+    bool     want_active = false; // last requested state
+    uint32_t t0          = 0;
+
+    void Request(bool active) { want_active = active; }
+    void Toggle() { want_active = !want_active; }
+
+    void Update(uint32_t now)
+    {
+        switch(phase)
         {
-            selected = i;
-            count++;
+            case Phase::IDLE:
+                if(want_active != effect_active)
+                {
+                    out_target = 0.0f;
+                    phase      = Phase::MUTING;
+                    t0         = now;
+                }
+                break;
+            case Phase::MUTING:
+                if(out_level <= 0.0f || now - t0 >= kMuteTimeoutMs)
+                {
+                    effect_active = want_active;
+                    relay.Write(want_active);
+                    phase = Phase::SETTLING;
+                    t0    = now;
+                }
+                break;
+            case Phase::SETTLING:
+                if(now - t0 >= kRelaySettleMs)
+                {
+                    out_target = 1.0f;
+                    phase      = Phase::IDLE; // a request made meanwhile runs next
+                }
+                break;
         }
     }
-    return (count == 1) ? selected : -1;
+};
+static BypassControl bypass;
+
+// Preset change with the output muted around the load: while the engine
+// reloads, the callback falls back to passthrough, which would otherwise be
+// heard as a burst of dry signal. (Crossfades between presets: step 4.)
+static void SwitchToPresetMuted(int idx)
+{
+    const float restore = out_target;
+    out_target          = 0.0f;
+    const uint32_t t0   = System::GetNow();
+    while(out_level > 0.0f && System::GetNow() - t0 < kMuteTimeoutMs)
+        System::Delay(1);
+    SwitchToPreset(idx);
+    out_target = restore;
 }
 
 
@@ -831,13 +934,21 @@ static inline const float* ProcessChain(size_t num_frames)
 
 // ── Audio callback ────────────────────────────────────────────────────────
 
-// Whole-callback cycle counts against the 1 ms block deadline (48 frames at
-// 48 kHz, 480,000 cycles at 480 MHz). An overrun is audible as a dropout.
-static constexpr uint32_t kBlockBudgetCycles = 480000;
-static volatile uint32_t  cb_count           = 0;
-static volatile uint32_t  cb_cycles          = 0; // last block
-static volatile uint32_t  cb_max_cycles      = 0;
-static volatile uint32_t  cb_overruns        = 0;
+// Glide a control value toward its target once per callback (~10 ms time
+// constant at 1 ms blocks) and ramp linearly across the block, so a step
+// on an encoder never jumps. The full 10-20 ms ramps of the spec come with
+// the rest of the audio work in step 4.
+static constexpr float kSmoothCoef = 0.1f;
+static float           gain_now    = 1.0f;
+static float           volume_now  = 1.0f;
+
+static inline float Smooth(float& now, float target)
+{
+    now += (target - now) * kSmoothCoef;
+    if(fabsf(target - now) < 1e-5f)
+        now = target;
+    return now;
+}
 
 static void AudioCallback(AudioHandle::InterleavingInputBuffer  in,
                           AudioHandle::InterleavingOutputBuffer out,
@@ -846,42 +957,68 @@ static void AudioCallback(AudioHandle::InterleavingInputBuffer  in,
     const uint32_t cyc0 = DWT->CYCCNT;
     cb_count++;
     size_t num_frames = size / 2;
+    const float inv_n = 1.0f / (float)num_frames;
+
+    const float g0 = gain_now, g1 = Smooth(gain_now, gain);
+    const float v0 = volume_now, v1 = Smooth(volume_now, volume);
+    const float g_step = (g1 - g0) * inv_n;
+    const float v_step = (v1 - v0) * inv_n;
+
+    // Anti-pop mute ramp, per sample.
+    const float mute_step = 1.0f / (kMuteRampMs * 0.001f * hw.AudioSampleRate());
+    const float mute_to   = out_target;
+    float       mute      = out_level;
 
     if(model_loaded && effect_active)
     {
+        float g = g0;
         for(size_t i = 0; i < num_frames; i++)
         {
             float x = in[i * 2];
             if(fabsf(x) >= kClipThreshold)
                 clip_detected = true;
-            mono_in[i] = gate.Process(x) * gain;
+            g += g_step;
+            mono_in[i] = gate.Process(x) * g;
         }
 
         const float* chain_out = ProcessChain(num_frames);
 
+        float v = v0;
         for(size_t i = 0; i < num_frames; i++)
         {
-            float s = chain_out[i] * volume;
+            v += v_step;
+            mute += mute < mute_to ? mute_step : (mute > mute_to ? -mute_step : 0.0f);
+            mute = fminf(1.0f, fmaxf(0.0f, mute));
+            float s = chain_out[i] * v;
             if(fabsf(s) >= kClipThreshold)
                 clip_detected = true;
+            s *= mute;
             out[i * 2]     = s;
             out[i * 2 + 1] = s;
         }
     }
     else
     {
+        // Relay bypass (the jacks are wired straight through, this output
+        // is not heard) or no model loaded: pass the input through.
+        float v = v0;
         for(size_t i = 0; i < num_frames; i++)
         {
             float x = in[i * 2];
             if(fabsf(x) >= kClipThreshold)
                 clip_detected = true;
-            float s = x * volume;
+            v += v_step;
+            mute += mute < mute_to ? mute_step : (mute > mute_to ? -mute_step : 0.0f);
+            mute = fminf(1.0f, fmaxf(0.0f, mute));
+            float s = x * v;
             if(fabsf(s) >= kClipThreshold)
                 clip_detected = true;
+            s *= mute;
             out[i * 2]     = s;
             out[i * 2 + 1] = s;
         }
     }
+    out_level = mute;
 
     const uint32_t elapsed = DWT->CYCCNT - cyc0;
     cb_cycles              = elapsed;
@@ -913,11 +1050,122 @@ static void CopyCodeToItcm()
 __attribute__((section(".preinit_array"), used)) static void (*const
     copy_code_to_itcm_entry)() = CopyCodeToItcm;
 
+// ── Hardware test screen ──────────────────────────────────────────────────
+//
+// Step 1 shows everything the bring-up needs on one page: preset, bypass and
+// channel, gain and volume, the last gesture, live button states, watchdog
+// and audio load, plus three colour swatches to check the panel's colour
+// order and inversion. The PLAY screen and the pages of the spec replace it
+// in step 2. Each line is redrawn only when its text changes.
+
+namespace {
+
+constexpr uint16_t kBlack  = Rgb(0, 0, 0);
+constexpr uint16_t kWhite  = Rgb(255, 255, 255);
+constexpr uint16_t kGrey   = Rgb(120, 120, 120);
+constexpr uint16_t kGreen  = Rgb(40, 200, 80);
+constexpr uint16_t kAmber  = Rgb(255, 176, 0);
+constexpr uint16_t kRed    = Rgb(230, 40, 40);
+constexpr uint16_t kBlue   = Rgb(40, 90, 230);
+constexpr uint16_t kTitleBg = Rgb(20, 40, 90);
+
+constexpr int kNumLines = 9;
+
+struct Line
+{
+    int            y;
+    const FontDef* font;
+};
+const Line kLines[kNumLines] = {
+    {30, &Font_11x18},  // 0 preset
+    {52, &Font_11x18},  // 1 state + channel
+    {74, &Font_11x18},  // 2 gain / volume
+    {98, &Font_7x10},   // 3 preset scroll
+    {114, &Font_7x10},  // 4 last gesture
+    {130, &Font_7x10},  // 5 buttons
+    {146, &Font_7x10},  // 6 watchdog
+    {162, &Font_7x10},  // 7 audio load
+    {178, &Font_7x10},  // 8 messages
+};
+
+char     shown[kNumLines][64];
+uint16_t shown_fg[kNumLines];
+
+void DrawLine(int i, const char* text, uint16_t fg)
+{
+    if(strcmp(shown[i], text) == 0 && shown_fg[i] == fg)
+        return;
+    const Line& l = kLines[i];
+    const int   w = lcd.DrawText(8, l.y, text, *l.font, 1, fg, kBlack);
+    // Clear what the previous, longer text left behind.
+    const int old_w = St7789::TextWidth(shown[i], *l.font, 1);
+    if(old_w > w)
+        lcd.FillRect(8 + w, l.y, old_w - w, l.font->FontHeight, kBlack);
+    snprintf(shown[i], sizeof(shown[i]), "%s", text);
+    shown_fg[i] = fg;
+}
+
+void DrawStaticScreen()
+{
+    lcd.Fill(kBlack);
+    lcd.FillRect(0, 0, St7789::kWidth, 24, kTitleBg);
+    lcd.DrawText(8, 3, "NAM Seed3 - prova hardware", Font_11x18, 1, kWhite, kTitleBg);
+    // Colour swatches: each label must match its colour. Wrong order means
+    // the BGR bit, a negative means the inversion setting (see st7789.cpp).
+    const struct
+    {
+        const char* name;
+        uint16_t    color;
+    } sw[3] = {{"ROSSO", Rgb(255, 0, 0)}, {"VERDE", Rgb(0, 255, 0)}, {"BLU", Rgb(0, 0, 255)}};
+    for(int i = 0; i < 3; i++)
+    {
+        const int x = 8 + i * 104;
+        lcd.FillRect(x, 200, 96, 32, sw[i].color);
+        lcd.DrawText(x + 4, 211, sw[i].name, Font_7x10, 1, kWhite, sw[i].color);
+    }
+    for(int i = 0; i < kNumLines; i++)
+        shown[i][0] = '\0';
+}
+
+const char* ControlName(Control c)
+{
+    switch(c)
+    {
+        case Control::E1: return "E1";
+        case Control::E2: return "E2";
+        case Control::E3: return "E3";
+        case Control::FS1: return "FS1";
+        case Control::FS2: return "FS2";
+    }
+    return "?";
+}
+
+const char* GestureName(Gesture g)
+{
+    switch(g)
+    {
+        case Gesture::TURN: return "girato";
+        case Gesture::PRESS: return "premuto";
+        case Gesture::HOLD: return "tenuto";
+    }
+    return "?";
+}
+
+} // namespace
+
 int main(void)
 {
+    // Before anything else: read why we reset (and count watchdog resets).
+    watchdog::ReadResetCause();
+
     // Boost = 480 MHz (libDaisy's default is 400 MHz). Two chained A2-Lite
     // captures need it: they take ~83% of the block at 480 MHz.
     hw.Init(true);
+
+    // Relay off first thing: the pedal stays in true bypass until the
+    // firmware decides otherwise.
+    relay.Init(t3k_pedal::pins::kRelay, GPIO::Mode::OUTPUT);
+    relay.Write(false);
 
     // FPDSCR sets the default FPSCR for all new FPU contexts (including ISRs).
     uint32_t fpscr = __get_FPSCR();
@@ -927,13 +1175,22 @@ int main(void)
         = reinterpret_cast<volatile uint32_t*>(0xE000EF3C);
     *FPDSCR |= (1U << 24) | (1U << 25);
 
+    lcd.Init();
+    lcd.Fill(kBlack);
+    lcd.DrawText(8, 100, "Avvio...", Font_11x18, 1, kWhite, kBlack);
+    lcd.SetBacklight(true);
+
     // Always init USB CDC so the DFU serial command works regardless of LOGGING.
     hw.StartLog(false);
     hw.usb_handle.SetReceiveCallback(OnUsbReceive, UsbHandle::FS_INTERNAL);
 #ifdef LOGGING
     System::Delay(2000);
-    LOG("T3K Pedal (A2-Lite engine): booting at %lu MHz",
+    LOG("NAM pedal %s (A2-Lite engine): booting at %lu MHz",
+        kFirmwareVersion,
         (unsigned long)(System::GetSysClkFreq() / 1000000));
+    LOG("Reset cause: %s, watchdog resets since power-on: %lu",
+        watchdog::LastResetWasWatchdog() ? "WATCHDOG" : "normal",
+        (unsigned long)watchdog::ResetCount());
 #endif
 
     hw.SetAudioBlockSize(kMaxBlockSize);
@@ -952,59 +1209,13 @@ int main(void)
         (unsigned)kConvBlock,
         (unsigned long)kMaxIrLen);
     eq.Init(hw.AudioSampleRate());
-    gate.Init(hw.AudioSampleRate());
+    gate.Init(hw.AudioSampleRate()); // threshold -60 dBFS until step 4
 
-    AdcChannelConfig adc_cfg[6];
-    for(size_t i = 0; i < 6; i++)
-        adc_cfg[i].InitSingle(kKnobPins[i]);
-    hw.adc.Init(adc_cfg, 6);
-
-    footswitch.Init(hw.GetPin(T3kPedal::FOOTSWITCH));
-    rotary1.Init(hw.GetPin(T3kPedal::ROTARY_1),
-                 0.f,
-                 Switch::TYPE_TOGGLE,
-                 Switch::POLARITY_INVERTED,
-                 GPIO::Pull::PULLUP);
-    rotary2.Init(hw.GetPin(T3kPedal::ROTARY_2),
-                 0.f,
-                 Switch::TYPE_TOGGLE,
-                 Switch::POLARITY_INVERTED,
-                 GPIO::Pull::PULLUP);
-    rotary3.Init(hw.GetPin(T3kPedal::ROTARY_3),
-                 0.f,
-                 Switch::TYPE_TOGGLE,
-                 Switch::POLARITY_INVERTED,
-                 GPIO::Pull::PULLUP);
-    rotary4.Init(hw.GetPin(T3kPedal::ROTARY_4),
-                 0.f,
-                 Switch::TYPE_TOGGLE,
-                 Switch::POLARITY_INVERTED,
-                 GPIO::Pull::PULLUP);
-    led_status.Init(hw.GetPin(T3kPedal::LED_STATUS), GPIO::Mode::OUTPUT);
-    led_preset[0].Init(hw.GetPin(T3kPedal::LED_PRESET_1), GPIO::Mode::OUTPUT);
-    led_preset[1].Init(hw.GetPin(T3kPedal::LED_PRESET_2), GPIO::Mode::OUTPUT);
-    led_preset[2].Init(hw.GetPin(T3kPedal::LED_PRESET_3), GPIO::Mode::OUTPUT);
-    led_preset[3].Init(hw.GetPin(T3kPedal::LED_PRESET_4), GPIO::Mode::OUTPUT);
-
-    // Debounce the rotary switch for a few cycles so its initial reading
-    // (used to pick the boot preset) isn't taken from uninitialized state.
-    for(int i = 0; i < 10; i++)
-    {
-        rotary1.Debounce();
-        rotary2.Debounce();
-        rotary3.Debounce();
-        rotary4.Debounce();
-        System::Delay(1);
-    }
-    int boot_preset = ReadRotaryPreset();
-    if(boot_preset < 0)
-        boot_preset = 0;
-    current_preset = boot_preset;
-
+    // Boot preset: the first one for now; step 3 restores the last used.
+    current_preset = 0;
     LOG("Loading preset from bank at 0x%08lX", (unsigned long)MODEL_BANK_ADDR);
     model_loaded = LoadPreset((uint32_t)current_preset);
     LOG("Preset load: %s", model_loaded ? "OK" : "FAILED");
-    UpdatePresetLeds(current_preset);
 
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CYCCNT = 0;
@@ -1040,40 +1251,56 @@ int main(void)
     }
 #endif
 
-    hw.adc.Start();
     hw.StartAudio(AudioCallback);
     LOG("Audio engine started");
 
-    led_status.Write(true); // start active
+    // Watchdog from here on: everything slow at boot is done.
+    watchdog::Start();
 
-    float last_bass = 999.0f, last_mid = 999.0f, last_treble = 999.0f;
-    float last_ng = -1.0f; // tracks NOISE_GATE_THRESHOLD knob while gate is on
+    Controls::Init();
+
+    // Power-on: effect active (spec: "All'accensione ... effetto attivo").
+    // After a watchdog reset stay in bypass, as the watchdog table says, so
+    // a fault that keeps recurring can't leave the signal chopped up.
+    if(watchdog::LastResetWasWatchdog())
+        out_target = 1.0f; // relay stays off; just unmute the passthrough
+    else
+        bypass.Request(true);
+
+    // UI state for the test screen.
+    int      gain_db    = 0;   // -20..+20
+    int      volume_db  = 0;   // -30..+6
+    int      channel    = 1;   // 1 or 2, display only in step 1
+    int      scroll     = -1;  // preset shown while scrolling with E3, -1 = none
+    uint32_t scroll_t   = 0;
+    char     last_gesture[32] = "-";
+    char     message[64]      = "";
+    uint32_t message_until    = 0;
+    uint32_t clip_until       = 0;
+    uint32_t last_draw        = 0;
 #ifdef LOGGING
     uint32_t last_print = System::GetNow();
 #endif
+    static constexpr uint32_t kScrollTimeoutMs = 8000;
+    static constexpr uint32_t kMessageMs       = 1300;
+    static constexpr uint32_t kDrawPeriodMs    = 33; // ~30 fps
 
-    // Status LED clip-blink state.
-    static constexpr uint32_t kClipHoldMs       = 300;
-    static constexpr uint32_t kClipBlinkHalfMs  = 100;
-    uint32_t clip_hold_until = 0;
-    uint32_t next_blink_toggle = 0;
-    bool     status_blink_on = false;
+    DrawStaticScreen();
 
     for(;;)
     {
+        const uint32_t now = System::GetNow();
+        watchdog::KickIfAlive(cb_count);
+
         if(dfu_requested)
         {
-            for(int i = 0; i < 2; i++)
-            {
-                led_status.Write(true);
-                for(int p = 0; p < 4; p++)
-                    led_preset[p].Write(true);
-                System::Delay(150);
-                led_status.Write(false);
-                for(int p = 0; p < 4; p++)
-                    led_preset[p].Write(false);
-                System::Delay(150);
-            }
+            // Mute and drop the relay before handing over to the bootloader
+            // (the pin floats during the reset anyway).
+            out_target = 0.0f;
+            System::Delay(kMuteTimeoutMs);
+            relay.Write(false);
+            lcd.Fill(kBlack);
+            lcd.DrawText(8, 100, "Aggiornamento firmware", Font_11x18, 1, kAmber, kBlack);
             System::ResetToBootloader(
                 System::BootloaderMode::DAISY_INFINITE_TIMEOUT);
         }
@@ -1084,93 +1311,136 @@ int main(void)
             PrintBankDirectory();
         }
 
-        footswitch.Debounce();
-        rotary1.Debounce();
-        rotary2.Debounce();
-        rotary3.Debounce();
-        rotary4.Debounce();
-
-        volume = hw.adc.GetFloat(T3kPedal::OUTPUT_VOLUME);
-
-        float knob_gain = hw.adc.GetFloat(T3kPedal::INPUT_GAIN);
-        gain             = knob_gain * 2.0f;
-
-        // Noise gate threshold tracks the knob directly (CCW = -80 dBFS,
-        // CW = -30 dBFS), with the bottom of the knob's travel shutting
-        // the gate off entirely (threshold 0 = level always above it).
-        static constexpr float kGateOffZone = 0.02f;
-        float knob_gate_threshold = hw.adc.GetFloat(T3kPedal::NOISE_GATE_THRESHOLD);
-        if(knob_gate_threshold != last_ng)
+        // ── Controls ──────────────────────────────────────────────────────
+        ControlEvent ev;
+        while(Controls::Poll(ev))
         {
-            gate.threshold = (knob_gate_threshold <= kGateOffZone)
-                                  ? 0.0f
-                                  : powf(10.0f,
-                                         (-80.0f + knob_gate_threshold * 50.0f) / 10.0f);
-            last_ng = knob_gate_threshold;
-        }
+            if(ev.gesture == Gesture::TURN)
+                snprintf(last_gesture, sizeof(last_gesture), "%s girato %+d",
+                         ControlName(ev.control), ev.delta);
+            else
+                snprintf(last_gesture, sizeof(last_gesture), "%s %s",
+                         ControlName(ev.control), GestureName(ev.gesture));
 
-        // Ranges match the NAM plugin ToneStack: bass ±20 dB, mid ±15 dB, treble ±10 dB.
-        float bass   = (hw.adc.GetFloat(T3kPedal::BASS) - 0.5f) * 40.0f;
-        float mid    = (hw.adc.GetFloat(T3kPedal::MID) - 0.5f) * 30.0f;
-        float treble = (hw.adc.GetFloat(T3kPedal::TREBLE) - 0.5f) * 20.0f;
-        if(bass != last_bass)
-        {
-            eq.SetBass(bass);
-            last_bass = bass;
-        }
-        if(mid != last_mid)
-        {
-            eq.SetMid(mid);
-            last_mid = mid;
-        }
-        if(treble != last_treble)
-        {
-            eq.SetTreble(treble);
-            last_treble = treble;
-        }
-
-        if(footswitch.FallingEdge())
-            ToggleBypass();
-
-        // Rotary preset select: switch only on an unambiguous single-position
-        // reading that differs from the current preset, and only if that
-        // position actually exists in the bank.
-        int rotary_preset = ReadRotaryPreset();
-        if(rotary_preset >= 0 && rotary_preset != current_preset
-           && (uint32_t)rotary_preset < GetBankNumPresets())
-            SwitchToPreset(rotary_preset);
-
-        uint32_t now = System::GetNow();
-
-        // Status LED: blink while clipping, otherwise reflect bypass state.
-        if(clip_detected)
-        {
-            clip_detected    = false;
-            clip_hold_until  = now + kClipHoldMs;
-        }
-        if((int32_t)(clip_hold_until - now) > 0)
-        {
-            if(now - next_blink_toggle >= kClipBlinkHalfMs)
+            const int n_presets = (int)GetBankNumPresets();
+            switch(ev.control)
             {
-                status_blink_on   = !status_blink_on;
-                next_blink_toggle = now;
-                led_status.Write(status_blink_on);
+                case Control::E1:
+                    if(ev.gesture == Gesture::TURN)
+                    {
+                        gain_db = std::max(-20, std::min(20, gain_db + ev.delta));
+                        gain    = DbToGain((float)gain_db);
+                    }
+                    break;
+                case Control::E2:
+                    if(ev.gesture == Gesture::TURN)
+                    {
+                        volume_db = std::max(-30, std::min(6, volume_db + ev.delta));
+                        volume    = DbToGain((float)volume_db);
+                    }
+                    break;
+                case Control::E3:
+                    if(ev.gesture == Gesture::TURN && n_presets > 0)
+                    {
+                        int from = scroll >= 0 ? scroll : current_preset;
+                        scroll   = ((from + ev.delta) % n_presets + n_presets) % n_presets;
+                        scroll_t = now;
+                    }
+                    else if(ev.gesture == Gesture::PRESS && scroll >= 0)
+                    {
+                        const int target = scroll;
+                        scroll           = -1;
+                        SwitchToPresetMuted(target);
+                        snprintf(message, sizeof(message), "Caricato P%02d%s",
+                                 target + 1, model_loaded ? "" : " (errore)");
+                        message_until = System::GetNow() + kMessageMs;
+                    }
+                    break;
+                case Control::FS1:
+                    if(ev.gesture == Gesture::PRESS)
+                        bypass.Toggle();
+                    break;
+                case Control::FS2:
+                    if(ev.gesture == Gesture::PRESS)
+                        channel = channel == 1 ? 2 : 1;
+                    break;
             }
         }
-        else
+        if(scroll >= 0 && now - scroll_t >= kScrollTimeoutMs)
+            scroll = -1;
+
+        bypass.Update(now);
+
+        if(clip_detected)
         {
-            led_status.Write(effect_active);
+            clip_detected = false;
+            clip_until    = now + 300;
+        }
+
+        // ── Screen ────────────────────────────────────────────────────────
+        if(now - last_draw >= kDrawPeriodMs)
+        {
+            last_draw = now;
+            char line[64];
+            char name[33];
+            const bool active = bypass.want_active;
+
+            GetPresetName(current_preset, name, sizeof(name));
+            snprintf(line, sizeof(line), "P%02d %s", current_preset + 1, name);
+            DrawLine(0, line, active ? kGreen : kGrey);
+
+            snprintf(line, sizeof(line), "%-15s CH %d",
+                     active ? "Effetto attivo" : "Bypass", channel);
+            DrawLine(1, line, channel == 1 ? kGreen : kAmber);
+
+            snprintf(line, sizeof(line), "Gain %+d dB  Vol %+d dB", gain_db, volume_db);
+            DrawLine(2, line, kWhite);
+
+            if(scroll >= 0)
+            {
+                GetPresetName(scroll, name, sizeof(name));
+                snprintf(line, sizeof(line), "> P%02d %s - premi E3", scroll + 1, name);
+            }
+            else
+                snprintf(line, sizeof(line), "E3: scorri i preset");
+            DrawLine(3, line, scroll >= 0 ? kAmber : kGrey);
+
+            snprintf(line, sizeof(line), "Ultimo gesto: %s", last_gesture);
+            DrawLine(4, line, kWhite);
+
+            snprintf(line, sizeof(line), "Tasti: E1[%c] E2[%c] E3[%c] FS1[%c] FS2[%c]",
+                     Controls::EncoderDown(0) ? 'X' : ' ',
+                     Controls::EncoderDown(1) ? 'X' : ' ',
+                     Controls::EncoderDown(2) ? 'X' : ' ',
+                     Controls::FootswitchDown(0) ? 'X' : ' ',
+                     Controls::FootswitchDown(1) ? 'X' : ' ');
+            DrawLine(5, line, kWhite);
+
+            const uint32_t resets = watchdog::ResetCount();
+            if(resets == 0)
+                snprintf(line, sizeof(line), "Watchdog attivo - nessun reset");
+            else
+                snprintf(line, sizeof(line), "Watchdog attivo - %lu reset%s",
+                         (unsigned long)resets,
+                         watchdog::LastResetWasWatchdog() ? " (ultimo avvio)" : "");
+            DrawLine(6, line, resets == 0 ? kGreen : kRed);
+
+            snprintf(line, sizeof(line), "Audio %lu%%  max %lu%%  overrun %lu%s",
+                     (unsigned long)(100ull * cb_cycles / kBlockBudgetCycles),
+                     (unsigned long)(100ull * cb_max_cycles / kBlockBudgetCycles),
+                     (unsigned long)cb_overruns,
+                     (int32_t)(clip_until - now) > 0 ? "  CLIP" : "");
+            DrawLine(7, line, (int32_t)(clip_until - now) > 0 ? kRed : kGrey);
+
+            if((int32_t)(message_until - now) > 0)
+                DrawLine(8, message, kBlue);
+            else
+                DrawLine(8, kFirmwareVersion, kGrey);
         }
 
 #ifdef LOGGING
         if(now - last_print >= 1000)
         {
-            // knob_gain/knob_gate_threshold already read above; re-read
-            // the others for the log snapshot
-            float knob_volume = hw.adc.GetFloat(T3kPedal::OUTPUT_VOLUME);
-            float knob_bass   = hw.adc.GetFloat(T3kPedal::BASS);
-            float knob_mid    = hw.adc.GetFloat(T3kPedal::MID);
-            float knob_treble = hw.adc.GetFloat(T3kPedal::TREBLE);
             LOG("cb=%lu  cycles=%lu (%.1f%%)  max=%lu (%.1f%%)  overruns=%lu  %s  preset=%d",
                 (unsigned long)cb_count,
                 (unsigned long)cb_cycles,
@@ -1180,28 +1450,12 @@ int main(void)
                 (unsigned long)cb_overruns,
                 effect_active ? "ACTIVE" : "BYPASS",
                 current_preset + 1);
-            LOG("  knobs gain=%.3f vol=%.3f bass=%.3f mid=%.3f treble=%.3f gate=%.3f",
-                knob_gain,
-                knob_volume,
-                knob_bass,
-                knob_mid,
-                knob_treble,
-                knob_gate_threshold);
-            LOG("  ftsw=%d  rot1=%d rot2=%d rot3=%d rot4=%d",
-                footswitch.Pressed() ? 1 : 0,
-                rotary1.Pressed() ? 1 : 0,
-                rotary2.Pressed() ? 1 : 0,
-                rotary3.Pressed() ? 1 : 0,
-                rotary4.Pressed() ? 1 : 0);
-            // GPIO::Read() returns the pin's *input data register*, i.e. the
-            // actual voltage on the pin even in output mode. A pin commanded
-            // high that reads back 0 is being pulled down externally.
-            LOG("  led pins (readback): status=%d p1=%d p2=%d p3=%d p4=%d",
-                led_status.Read() ? 1 : 0,
-                led_preset[0].Read() ? 1 : 0,
-                led_preset[1].Read() ? 1 : 0,
-                led_preset[2].Read() ? 1 : 0,
-                led_preset[3].Read() ? 1 : 0);
+            LOG("  gain=%+d dB vol=%+d dB  ch=%d  last=%s  dropped=%lu",
+                gain_db,
+                volume_db,
+                channel,
+                last_gesture,
+                (unsigned long)Controls::Dropped());
             if(g_ir_loaded)
             {
                 // Per 16-sample engine block; x3 per audio callback.
@@ -1212,12 +1466,6 @@ int main(void)
                     (unsigned long)p.callback.peak,
                     (unsigned long)p.nonfinite_inputs);
             }
-            LOG("  gain=%.2f vol=%.2f eq[%.1f %.1f %.1f]",
-                gain,
-                volume,
-                bass,
-                mid,
-                treble);
             last_print = now;
         }
 #endif
