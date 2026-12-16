@@ -30,6 +30,13 @@ jobs:
           sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
           arm-none-eabi-gcc --version | head -1
 
+      - name: Host test of the settings storage
+        run: |
+          g++ -std=c++17 -Wall -Wextra -I. -Itools/host -DT3K_HOST_TEST \
+              tools/storage_test.cpp storage.cpp ui.cpp canvas.cpp fonts.cpp \
+              -o /tmp/storage_test
+          /tmp/storage_test
+
       - name: Build (release)
         run: make
 
