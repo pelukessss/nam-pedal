@@ -42,6 +42,9 @@
 // around the load. The open points of the spec are constants in
 // t3k_pedal.h (gate position, ramp and fade times).
 //
+// MIDI (step 5): Program Change, CC bypass and CC canale in, Program Change
+// or THRU out, in midi.* (see HandleMidi).
+//
 // Storage (step 3): presets, global settings and the last preset used live
 // in the last 256 KB of the QSPI chip (storage.*, written through flash_raw.*
 // from ITCM), outside the TONE3000 bank and the firmware; the pedal starts on
@@ -58,6 +61,7 @@
 #include "ui.h"
 #include "watchdog.h"
 #include "storage.h"
+#include "midi.h"
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
@@ -146,7 +150,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.4";
+static constexpr const char* kFirmwareVersion = "0.5";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -1231,6 +1235,43 @@ static void ApplySound(Applied& a, uint32_t now)
     }
 }
 
+// ── MIDI (step 5) ─────────────────────────────────────────────────────────
+//
+// Spec's MIDI table: on the chosen channel, Program Change n loads preset
+// n + 1 (if Program Change is on; beyond the last preset ignored), CC bypass
+// acts like FS1, CC canale like FS2 (kCcToggle in t3k_pedal.h). MIDI OUT:
+// off, a Program Change for each preset change made on the pedal (not for
+// those that came from MIDI IN), or THRU of everything received.
+
+static void HandleMidi(const midi::Message& m, uint32_t now)
+{
+    const Globals& g = ui.Glob();
+    if(m.channel != g.midi_ch)
+        return;
+    if(m.kind == midi::Message::Kind::PROGRAM_CHANGE)
+    {
+        if(g.pc_on && m.number < kNumPresets)
+            ui.Load(m.number, true, now);
+        return;
+    }
+    const bool on = m.value >= 64;
+    if(m.number == g.cc_bypass && (t3k_pedal::kCcToggle || on != ui.Active()))
+        ui.ToggleBypass();
+    if(m.number == g.cc_channel
+       && (t3k_pedal::kCcToggle || on != (ui.Channel() == 1)))
+        ui.ToggleChannel();
+}
+
+static void MidiOutOnPedalLoad(uint32_t& sent_loads)
+{
+    if(ui.PedalLoads() == sent_loads)
+        return;
+    sent_loads = ui.PedalLoads();
+    const Globals& g = ui.Glob();
+    if(g.midi_out == 1)
+        midi::SendProgramChange(g.midi_ch, (uint8_t)ui.Current());
+}
+
 int main(void)
 {
     // Before anything else: read why we reset (and count watchdog resets).
@@ -1352,6 +1393,7 @@ int main(void)
     watchdog::Start();
 
     Controls::Init();
+    midi::Init();
 
     ui.SetSystemInfo(kFirmwareVersion, watchdog::ResetCount());
 
@@ -1365,6 +1407,7 @@ int main(void)
     }
 
     Applied  applied;
+    uint32_t sent_loads = ui.PedalLoads();
     Meters   meters;
     uint32_t last_draw   = 0;
     bool     first_frame = true;
@@ -1404,6 +1447,10 @@ int main(void)
         ControlEvent ev;
         while(Controls::Poll(ev))
             ui.HandleEvent(ev, now);
+        midi::Message mm;
+        while(midi::Poll(mm, ui.Glob().midi_out == 2))
+            HandleMidi(mm, now);
+        MidiOutOnPedalLoad(sent_loads);
         ui.Update(now);
 
         ApplySound(applied, now);

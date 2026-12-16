@@ -33,11 +33,15 @@ constexpr float kOutputLevelDbu = 2.2f;
 //   kGateAfterModel  false: input -> gate -> model (TONE3000 order);
 //                    true:  input -> model -> gate -> EQ.
 //   kRampMs          the spec's 10-20 ms ramps on gain, volume, master, EQ.
-//   kChannelFadeMs   fade out / in around a model change (CH 1/CH 2, preset):
+//   kChannelFadeMs    fade out / in around a model change (CH 1/CH 2, preset):
 //                    option (a) of the spec, 5-10 ms.
 constexpr bool  kGateAfterModel = false;
 constexpr float kRampMs         = 15.0f;
 constexpr float kChannelFadeMs  = 5.0f;
+//   kCcToggle        true: every CC bypass / CC canale message flips the
+//                    state (today's behaviour in the spec); false: value
+//                    64-127 = on (effect active, CH 2), 0-63 = off.
+constexpr bool  kCcToggle       = true;
 
 namespace pins {
 using daisy::Pin;
