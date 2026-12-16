@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "fonts.h"
 #include <cstdio>
 #include <cstring>
 
@@ -85,14 +86,6 @@ void Db(char* out, int size, int v)
     snprintf(out, size, "%+d dB", v);
     if(v == 0)
         snprintf(out, size, "0 dB");
-}
-
-// Text that fits: the first font in the list whose width fits w.
-const FontDef& FitFont(const char* s, int w)
-{
-    if(Canvas::TextWidth(s, Font_11x18) <= w)
-        return Font_11x18;
-    return Font_7x10;
 }
 
 } // namespace
@@ -736,48 +729,46 @@ void Ui::FsHold(int fs, uint32_t now)
 }
 
 // ── Drawing ───────────────────────────────────────────────────────────────
+//
+// Positions and sizes follow the mockup, which draws the screen at 320 x 240
+// CSS px: padding 12 / 14, gaps of 6 to 8 px, the same fonts and sizes.
+
+using namespace fonts;
 
 namespace {
 
-constexpr int kPad  = 14; // content inset, inside the 6 px frame
-constexpr int kTop  = 12;
+constexpr int kPad    = 14; // horizontal padding (inside the 6 px frame)
+constexpr int kTop    = 12; // vertical padding
 constexpr int kInnerW = Canvas::kWidth - 2 * kPad;
 
-void Badge(Canvas& c, int right, int y, const char* text, uint16_t bg)
+// Rounded label with dark text, padding 3 / 7: returns its width.
+int Badge(Canvas& c, int right, int y, const char* text, const Font& f, uint16_t bg)
 {
-    const int w = Canvas::TextWidth(text, Font_7x10) + 12;
-    c.FillRoundRect(right - w, y, w, 18, 4, bg);
-    c.Text(right - w + 6, y + 4, text, Font_7x10, kBg);
+    const int w = Canvas::TextWidth(text, f) + 14;
+    const int h = f.height + 6;
+    c.FillRoundRect(right - w, y, w, h, 5, bg);
+    c.Text(right - w + 7, y + 3, text, f, kBg);
+    return w;
 }
 
-void Meter(Canvas& c, int y, int h, const char* label, float level)
+// "IN" / "OUT" meter row: label (22 px), bar, CLIP (30 px). Returns the
+// row height.
+int MeterRow(Canvas& c, int y, int bar_h, const char* label, float level)
 {
-    const int bx = kPad + 24, bw = kInnerW - 24 - 34;
-    c.Text(kPad, y + (h - 8) / 2, label, Font_6x8, kDim);
-    c.FillRoundRect(bx, y, bw, h, 2, kMeterBg);
+    const int h  = kSans10.height;
+    const int bx = kPad + 28, bw = kInnerW - 28 - 36;
+    const int by = y + (h - bar_h) / 2;
+    c.Text(kPad, y, label, kSans10, kDim);
+    c.FillRoundRect(bx, by, bw, bar_h, 3, kMeterBg);
     float f = level < 0.0f ? 0.0f : (level > 1.0f ? 1.0f : level);
     const uint16_t col = f >= kMeterClip ? kRed : f >= kMeterAmber ? kAmber : kGreen;
     const int      w   = (int)(f * bw + 0.5f);
     if(w > 0)
-        c.FillRect(bx, y, w, h, col);
-    c.FillRect(bx + (int)(kMeterMark * bw), y, 1, h, kMark);
+        c.FillRect(bx, by, w, bar_h, col);
+    c.FillRect(bx + (int)(kMeterMark * bw), by, 1, bar_h, kMark);
     if(f >= kMeterClip)
-        c.Text(bx + bw + 6, y + (h - 8) / 2, "CLIP", Font_6x8, kRed);
-}
-
-// A value in a tile: large if it fits, else wrapped small, bottom-aligned
-// above y_bottom.
-void TileValue(Canvas& c, int x, int y_bottom, int w, const char* s)
-{
-    if(Canvas::TextWidth(s, Font_11x18) <= w)
-    {
-        c.Text(x, y_bottom - 18, s, Font_11x18, kText);
-        return;
-    }
-    int lines = Canvas::WrapLines(w, s, Font_7x10);
-    if(lines > 3)
-        lines = 3;
-    c.TextWrap(x, y_bottom - lines * 12 + 2, w, s, Font_7x10, kText, 3);
+        c.Text(bx + bw + 6, y, "CLIP", kSans10B, kRed);
+    return h;
 }
 
 void Bar(Canvas& c, int x, int y, int w, float frac, uint16_t col)
@@ -790,6 +781,16 @@ void Bar(Canvas& c, int x, int y, int w, float frac, uint16_t col)
     const int fw = (int)(frac * w + 0.5f);
     if(fw > 0)
         c.FillRoundRect(x, y, fw, 4, 2, col);
+}
+
+// Largest of the display fonts that fits a name in w (one line).
+const Font& NameFont(const char* s, int w, const Font& big)
+{
+    if(Canvas::TextWidth(s, big) <= w)
+        return big;
+    if(Canvas::TextWidth(s, kDisplay24) <= w)
+        return kDisplay24;
+    return kDisplay17;
 }
 
 } // namespace
@@ -806,8 +807,11 @@ void Ui::Render(Canvas& c, const Meters& m, uint32_t now) const
         return;
     }
     if(!active_ && glob_.bypass_full && screen_ == Screen::PLAY)
+    {
         RenderBigBypass(c);
-    else if(screen_ == Screen::PLAY)
+        return;
+    }
+    if(screen_ == Screen::PLAY)
         RenderPlay(c, m);
     else
         RenderPage(c, m);
@@ -817,53 +821,67 @@ void Ui::Render(Canvas& c, const Meters& m, uint32_t now) const
 
     if(toast_[0] && (int32_t)(toast_until_ - now) > 0)
     {
-        c.FillRoundRect(30, 92, Canvas::kWidth - 60, 44, 8, kAmber);
-        c.TextIn(30, 92 + 13, Canvas::kWidth - 60, toast_, Font_11x18, kBg, Align::CENTER);
+        const int h = kDisplay15.height + 24;
+        c.FillRoundRect(30, 92, Canvas::kWidth - 60, h, 8, kAmber);
+        c.TextIn(30, 92 + 12, Canvas::kWidth - 60, toast_, kDisplay15, kBg, Align::CENTER);
     }
 }
 
 void Ui::RenderPlay(Canvas& c, const Meters& m) const
 {
-    const Preset& p    = Sound();
-    const uint16_t pc  = active_ ? kPresetColors[p.color % kNumColors] : kOffCode;
-    const uint16_t nc  = active_ ? kPresetColors[p.color % kNumColors] : kOffName;
+    const Preset&  p  = Sound();
+    const uint16_t pc = active_ ? kPresetColors[p.color % kNumColors] : kOffCode;
+    const uint16_t nc = active_ ? kPresetColors[p.color % kNumColors] : kOffName;
     char           buf[64];
 
-    // Top row: code, state, channel badge.
+    // Top row: code, state, channel badge (18 px tall).
+    const int row_h = kSans12B.height + 6;
     Code(buf, cur_);
-    c.Text(kPad, kTop, buf, Font_11x18, pc);
-    c.Text(kPad + 3 * 11 + 8, kTop + 5, active_ ? "Effetto attivo" : "Bypass", Font_7x10, kDim);
-    Badge(c, Canvas::kWidth - kPad, kTop, channel_ ? "CH 2" : "CH 1", channel_ ? kAmber : kGreen);
+    const int cw = c.Text(kPad, kTop + (row_h - kMono15.height) / 2, buf, kMono15, pc);
+    const int bw = Badge(c, Canvas::kWidth - kPad, kTop, channel_ ? "CH 2" : "CH 1", kSans12B,
+                         channel_ ? kAmber : kGreen);
+    c.TextIn(kPad + cw + 8, kTop + (row_h - kSans11.height) / 2, kInnerW - cw - 16 - bw,
+             active_ ? "Effetto attivo" : "Bypass", kSans11, kDim);
 
-    // Centre: name (with * if modified), model, scroll / modified line.
+    // Bottom up: tiles, then the two meters.
+    const int tile_h = 6 + kSans9B.height + kSans11.height + kMono16.height + 3 + 4 + 6;
+    const int tile_y = Canvas::kHeight - kTop - tile_h;
+    const int out_y  = tile_y - 6 - kSans10.height;
+    const int in_y   = out_y - 3 - kSans10.height;
+
+    // Centre, between the top row and the meters: name, model, scroll line.
     snprintf(buf, sizeof(buf), "%s%s", p.name, modified_ ? " *" : "");
-    const FontDef& nf = Canvas::TextWidth(buf, Font_16x26) <= kInnerW ? Font_16x26 : FitFont(buf, kInnerW);
-    c.TextIn(kPad, 50, kInnerW, buf, nf, nc, Align::CENTER);
+    const Font& nf    = NameFont(buf, kInnerW, kDisplay30);
+    const int   blk_h = nf.height + 4 + kSans13.height + 4 + kSans11.height;
+    const int   top   = kTop + row_h + 6;
+    const int   y0    = top + ((in_y - 6 - top) - blk_h) / 2;
+    c.TextIn(kPad, y0, kInnerW, buf, nf, nc, Align::CENTER);
     snprintf(buf, sizeof(buf), "%s%s", ModelName(p.model[channel_]), active_ ? "" : " " DOT " in bypass");
-    c.TextIn(kPad, 84, kInnerW, buf, Font_7x10, kSub, Align::CENTER);
+    c.TextIn(kPad, y0 + nf.height + 4, kInnerW, buf, kSans13, kSub, Align::CENTER);
+    const int y_line = y0 + nf.height + 4 + kSans13.height + 4;
     if(browse_ >= 0)
     {
         char code[8];
         Code(code, browse_);
-        snprintf(buf, sizeof(buf), "> %s %s " DOT " premi E3", code, presets_[browse_].name);
-        c.TextIn(kPad, 100, kInnerW, buf, Font_7x10, kAmber, Align::CENTER);
+        snprintf(buf, sizeof(buf), "\x10 %s %s " DOT " premi E3 per caricare", code, presets_[browse_].name);
+        c.TextIn(kPad, y_line, kInnerW, buf, kSans11, kAmber, Align::CENTER);
     }
     else if(modified_)
-        c.TextIn(kPad, 100, kInnerW, "Modificato " DOT " tieni premuto E1 per salvare", Font_7x10,
+        c.TextIn(kPad, y_line, kInnerW, "Modificato " DOT " tieni premuto E1 per salvare", kSans11,
                  kAmber, Align::CENTER);
 
     // Meters: OUT shows the input in bypass.
-    Meter(c, 124, 5, "IN", m.in);
-    Meter(c, 136, 5, "OUT", active_ ? m.out : m.in);
+    MeterRow(c, in_y, 5, "IN", m.in);
+    MeterRow(c, out_y, 5, "OUT", active_ ? m.out : m.in);
 
     // Three tiles, one per encoder.
-    const int tw = (kInnerW - 12) / 3, ty = 152, th = 76;
+    const int tw = (kInnerW - 12) / 3;
     for(int i = 0; i < 3; i++)
     {
         const int x = kPad + i * (tw + 6);
-        c.FillRoundRect(x, ty, tw, th, 6, kTile);
+        c.FillRoundRect(x, tile_y, tw, tile_h, 6, kTile);
         const char* label;
-        char        tag[12];
+        char        tag[16];
         char        val[24];
         float       frac;
         if(eq_tiles_)
@@ -890,10 +908,14 @@ void Ui::RenderPlay(Canvas& c, const Meters& m) const
                 frac = s / (float)(kNumPresets - 1);
             }
         }
-        c.Text(x + 7, ty + 7, tag, Font_6x8, kDim);
-        c.Text(x + 7, ty + 19, label, Font_7x10, kLabel);
-        c.Text(x + 7, ty + 36, val, Font_11x18, kText);
-        Bar(c, x + 7, ty + th - 12, tw - 14, frac, kGreen);
+        int y = tile_y + 6;
+        c.Text(x + 7, y, tag, kSans9B, kDim);
+        y += kSans9B.height;
+        c.Text(x + 7, y, label, kSans11, kLabel);
+        y += kSans11.height;
+        c.TextIn(x + 7, y, tw - 14, val, kMono16, kText);
+        y += kMono16.height + 3;
+        Bar(c, x + 7, y, tw - 14, frac, kGreen);
     }
 }
 
@@ -902,81 +924,112 @@ void Ui::RenderPage(Canvas& c, const Meters& m) const
     PageDef pg;
     if(!PageDefFor(screen_, pg))
         return;
-    c.Text(kPad, kTop, pg.title, Font_11x18, kText);
-    Badge(c, Canvas::kWidth - kPad, kTop, pg.tag, pg.tag_on ? kGreen : kOffCode);
-    const FontDef& sf = Canvas::TextWidth(pg.sub, Font_7x10) <= kInnerW ? Font_7x10 : Font_6x8;
-    c.TextIn(kPad, 36, kInnerW, pg.sub, sf, kDim);
+    const int head_h = kSans11B.height + 6;
+    const int bw     = Badge(c, Canvas::kWidth - kPad, kTop, pg.tag, kSans11B, pg.tag_on ? kGreen : kOffCode);
+    c.TextIn(kPad, kTop + (head_h - kDisplay17.height) / 2, kInnerW - bw - 8, pg.title, kDisplay17, kText);
+    int y = kTop + head_h + 8;
+    c.TextIn(kPad, y, kInnerW, pg.sub, kSans11, kDim);
+    y += kSans11.height + 8;
 
-    int y = 52;
     if(screen_ == Screen::NAME)
     {
-        c.FillRoundRect(kPad, y, kInnerW, 28, 6, kTile);
-        const int x0 = kPad + (kInnerW - kNameMax * 11) / 2;
+        // The name, with the character under the cursor highlighted.
+        const int h  = kMono20.height + 16;
+        c.FillRoundRect(kPad, y, kInnerW, h, 6, kTile);
+        const int cw = kMono20.glyphs[0].advance; // monospaced
+        const int x0 = kPad + 10;
         for(int i = 0; i < kNameMax; i++)
         {
             const char ch[2] = {name_buf_[i], 0};
             if(i == name_cur_)
-                c.FillRect(x0 + i * 11, y + 4, 11, 20, kAmber);
-            c.Text(x0 + i * 11, y + 5, ch, Font_11x18, i == name_cur_ ? kBg : kText);
+                c.FillRect(x0 + i * cw, y + 8, cw, kMono20.height, kAmber);
+            c.Text(x0 + i * cw, y + 8, ch, kMono20, i == name_cur_ ? kBg : Hex(0xe8efe9));
         }
-        y += 34;
+        y += h + 8;
     }
     else if(pg.meter)
     {
-        Meter(c, y, 8, "IN", m.in);
-        y += 16;
+        MeterRow(c, y, 8, "IN", m.in);
+        y += kSans10.height + 8;
     }
 
-    // Hint at the bottom, up to three lines.
-    const int hint_lines = Canvas::WrapLines(kInnerW, pg.hint, Font_6x8) > 3 ? 3 : Canvas::WrapLines(kInnerW, pg.hint, Font_6x8);
-    const int hint_y     = Canvas::kHeight - 10 - hint_lines * 10;
-    c.TextWrap(kPad, hint_y, kInnerW, pg.hint, Font_6x8, kSub, 3);
+    // Help line at the bottom, up to three lines.
+    int hint_lines = Canvas::WrapLines(kInnerW, pg.hint, kSans10);
+    if(hint_lines > 3)
+        hint_lines = 3;
+    const int hint_y = Canvas::kHeight - kTop - hint_lines * (kSans10.height + 1);
+    c.TextWrap(kPad, hint_y, kInnerW, pg.hint, kSans10, kSub, 3, 1);
 
-    // Tiles between.
-    const int tw = (kInnerW - 12) / 3, ty = y, th = hint_y - 6 - y;
+    // Tiles fill the space between.
+    const int tw = (kInnerW - 12) / 3, ty = y, th = hint_y - 8 - y;
     for(int i = 0; i < 3; i++)
     {
         const int x = kPad + i * (tw + 6);
         c.FillRoundRect(x, ty, tw, th, 6, kTile);
         char tag[4];
         snprintf(tag, sizeof(tag), "E%d", i + 1);
-        c.Text(x + 7, ty + 7, tag, Font_6x8, kDim);
+        int ly = ty + 8;
+        c.Text(x + 7, ly, tag, kSans9B, kDim);
+        ly += kSans9B.height + 4;
         const Param p = pg.rows[i];
         if(p == Param::NONE)
         {
-            c.Text(x + 7, ty + 19, "-", Font_6x8, kLabel);
+            c.Text(x + 7, ly, "-", kSans11, kLabel);
             continue;
         }
         const ParamInfo in = Info((uint8_t)p, num_models_);
-        c.TextWrap(x + 7, ty + 19, tw - 14, in.label, Font_6x8, kLabel, 2);
+        c.TextWrap(x + 7, ly, tw - 14, in.label, kSans11, kLabel, 2);
         char val[48];
         Format(p, val, sizeof(val));
         const bool has_bar = in.step != 0 && in.hi > in.lo;
-        TileValue(c, x + 7, ty + th - (has_bar ? 14 : 8), tw - 14, val);
+        const int  bottom  = ty + th - 8 - (has_bar ? 8 : 0);
+        // Value: up to three lines in the mono font, else the smaller sans.
+        const int   w     = tw - 14;
+        int         lines = Canvas::WrapLines(w, val, kMono15);
+        const Font* vf    = &kMono15;
+        if(lines > 3)
+        {
+            vf    = &kSans11;
+            lines = Canvas::WrapLines(w, val, kSans11);
+            if(lines > 3)
+                lines = 3;
+        }
+        c.TextWrap(x + 7, bottom - lines * (vf->height + 1), w, val, *vf, kText, 3, 1);
         if(has_bar)
-            Bar(c, x + 7, ty + th - 10, tw - 14, (Get(p) - in.lo) / (float)(in.hi - in.lo), kAmber);
+            Bar(c, x + 7, ty + th - 12, w, (Get(p) - in.lo) / (float)(in.hi - in.lo), kAmber);
     }
 }
 
 void Ui::RenderBigBypass(Canvas& c) const
 {
-    c.TextIn(0, 70, Canvas::kWidth, "BYPASS", Font_16x26, kText, Align::CENTER, 2);
+    const int h = kDisplay44.height + 6 + kSans13.height;
+    const int y = (Canvas::kHeight - h) / 2;
+    c.TextIn(0, y, Canvas::kWidth, "BYPASS", kDisplay44, kText, Align::CENTER);
     char code[8], buf[48];
     Code(code, cur_);
     snprintf(buf, sizeof(buf), "%s " DOT " %s", code, Sound().name);
-    c.TextIn(kPad, 140, kInnerW, buf, Font_7x10, kOffName, Align::CENTER);
+    c.TextIn(kPad, y + kDisplay44.height + 6, kInnerW, buf, kSans13, kOffName, Align::CENTER);
 }
 
 void Ui::RenderPresetChange(Canvas& c) const
 {
     c.Frame(0, 0, Canvas::kWidth, Canvas::kHeight, 5, kAmber);
-    char code[8], buf[64];
-    c.TextIn(0, 42, Canvas::kWidth, "CAMBIO PRESET", Font_7x10, kAmber, Align::CENTER);
+    char        code[8], buf[64];
+    const char* name = presets_[fs_sel_].name;
+    const Font& nf   = NameFont(name, Canvas::kWidth - 26, kDisplay24);
+    const char* hint = "\x11 FS1 " DOT " FS2 \x10 " DOT " tieni FS2 per confermare " DOT
+                       " tieni FS1 per annullare";
+    const int hint_lines = Canvas::WrapLines(Canvas::kWidth - 26, hint, kSans10);
+    const int h = kSans11B.height + 5 + kMono18.height + 5 + nf.height + 5 + kSans11.height + 11
+                  + hint_lines * (kSans10.height + 1);
+    int y = (Canvas::kHeight - h) / 2;
+    c.TextIn(0, y, Canvas::kWidth, "CAMBIO PRESET", kSans11B, kAmber, Align::CENTER);
+    y += kSans11B.height + 5;
     Code(code, fs_sel_);
-    c.TextIn(0, 60, Canvas::kWidth, code, Font_11x18, kAmber, Align::CENTER);
-    const char*    name = presets_[fs_sel_].name;
-    const FontDef& nf = Canvas::TextWidth(name, Font_16x26) <= kInnerW ? Font_16x26 : FitFont(name, kInnerW);
-    c.TextIn(kPad, 88, kInnerW, name, nf, kText, Align::CENTER);
+    c.TextIn(0, y, Canvas::kWidth, code, kMono18, kAmber, Align::CENTER);
+    y += kMono18.height + 5;
+    c.TextIn(13, y, Canvas::kWidth - 26, name, nf, kText, Align::CENTER);
+    y += nf.height + 5;
     if(fs_sel_ == cur_)
         snprintf(buf, sizeof(buf), "preset attuale");
     else
@@ -984,38 +1037,48 @@ void Ui::RenderPresetChange(Canvas& c) const
         Code(code, cur_);
         snprintf(buf, sizeof(buf), "attuale %s " DOT " %s", code, presets_[cur_].name);
     }
-    c.TextIn(kPad, 124, kInnerW, buf, Font_7x10, kOffName, Align::CENTER);
-    c.TextWrap(kPad, 160, kInnerW,
-               "< FS1 " DOT " FS2 > " DOT " tieni FS2 per confermare " DOT " tieni FS1 per annullare",
-               Font_6x8, kSub, 2, 4, Align::CENTER);
+    c.TextIn(13, y, Canvas::kWidth - 26, buf, kSans11, kOffName, Align::CENTER);
+    y += kSans11.height + 11;
+    c.TextWrap(13, y, Canvas::kWidth - 26, hint, kSans10, kSub, 2, 1, Align::CENTER);
 }
 
 void Ui::RenderPresetList(Canvas& c) const
 {
     c.Frame(0, 0, Canvas::kWidth, Canvas::kHeight, 5, kBlue);
     char code[8], buf[24];
-    c.Text(12, 12, "LISTA PRESET", Font_7x10, kBlue);
+    const int x = 14, w = Canvas::kWidth - 28;
+    int       y = 12;
+    c.Text(x, y, "LISTA PRESET", kSans10B, kBlue);
     Code(code, cur_);
     snprintf(buf, sizeof(buf), "attuale %s", code);
-    c.TextIn(12, 12, Canvas::kWidth - 24, buf, Font_7x10, kOffName, Align::RIGHT);
+    c.TextIn(x, y, w, buf, kSans10B, kOffName, Align::RIGHT);
+    y += kSans10B.height + 4;
+    constexpr int kRowH = 28;
     for(int o = -2; o <= 2; o++)
     {
-        const int  n  = ((fs_sel_ + o) % kNumPresets + kNumPresets) % kNumPresets;
-        const bool on = o == 0;
-        const int  y  = 30 + (o + 2) * 32;
+        const int      n  = ((fs_sel_ + o) % kNumPresets + kNumPresets) % kNumPresets;
+        const bool     on = o == 0;
         const uint16_t fg = on ? kBg : kLabel;
-        c.FillRoundRect(10, y, Canvas::kWidth - 20, 28, 5, on ? kBlue : kTile);
-        c.FillRoundRect(18, y + 10, 8, 8, 2, kPresetColors[presets_[n].color % kNumColors]);
+        c.FillRoundRect(x, y, w, kRowH, 5, on ? kBlue : kTile);
+        c.FillRoundRect(x + 8, y + (kRowH - 8) / 2, 8, 8, 2, kPresetColors[presets_[n].color % kNumColors]);
         Code(code, n);
-        c.Text(32, y + 9, code, Font_7x10, fg);
-        const int mark_w = n == cur_ ? 7 * 6 + 8 : 0;
-        c.TextIn(60, y + 5, Canvas::kWidth - 20 - 50 - mark_w - 8, presets_[n].name, Font_11x18, fg);
+        const int cx = x + 23;
+        c.Text(cx, y + (kRowH - kMono12.height) / 2, code, kMono12, fg);
+        int mark_w = 0;
         if(n == cur_)
-            c.Text(Canvas::kWidth - 18 - 7 * 6, y + 10, "ATTUALE", Font_6x8, on ? kBg : kOffName);
+        {
+            mark_w = Canvas::TextWidth("ATTUALE", kSans9B) + 8;
+            c.Text(x + w - mark_w, y + (kRowH - kSans9B.height) / 2, "ATTUALE", kSans9B,
+                   on ? kBg : kOffName);
+        }
+        const int nx = cx + Canvas::TextWidth(code, kMono12) + 8;
+        c.TextIn(nx, y + (kRowH - kSans13.height) / 2, x + w - mark_w - 6 - nx, presets_[n].name,
+                 kSans13, fg);
+        y += kRowH + 3;
     }
-    c.TextWrap(12, 196, Canvas::kWidth - 24,
-               "^ FS1 " DOT " FS2 v " DOT " tieni FS2 per caricare " DOT " tieni FS1 per annullare",
-               Font_6x8, kSub, 2, 4, Align::CENTER);
+    c.TextWrap(x, Canvas::kHeight - 12 - 2 * (kSans10.height + 1), w,
+               "\x12 FS1 " DOT " FS2 \x13 " DOT " tieni FS2 per caricare " DOT " tieni FS1 per annullare",
+               kSans10, kSub, 2, 1, Align::CENTER);
 }
 
 } // namespace t3k_pedal

@@ -4,7 +4,8 @@
 > progetto: schermo ST7789 320×240 su SPI1, 3 encoder (D16-D24), 2 footswitch (D0, D1; tenuto 800 ms), relè del
 > bypass (D3), watchdog IWDG1 (~300 ms). I pin sono in `t3k_pedal.h`. Dal passo 2 l'interfaccia segue la
 > specifica del documento di progetto (schermata PLAY, pagine, Salva, Nome, cambio preset e lista con i
-> footswitch); `tools/ui_preview.cpp` disegna le schermate al computer. Motore NAM, banco dei modelli e app di
+> footswitch); `tools/ui_preview.cpp` disegna le schermate al computer. I font sono quelli del mockup (Inter,
+> Space Grotesk, JetBrains Mono, licenza OFL in `tools/fonts/`), convertiti in `fonts.cpp` da `tools/make_fonts.py`. Motore NAM, banco dei modelli e app di
 > caricamento restano quelli TONE3000: le voci del banco sono i modelli scelti in Canali. Il resto di
 > questo README descrive il pedale TONE3000 originale.
 

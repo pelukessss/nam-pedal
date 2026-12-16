@@ -24,8 +24,8 @@ SpiHandle spi;
 GPIO      pin_cs, pin_dc, pin_rst;
 PWMHandle backlight_pwm;
 
-// Scratch for pixel runs: one glyph at the largest size in use
-// (Font_16x26 x2 = 32 x 52 px) or a stretch of a filled rectangle.
+// Scratch for pixel runs: a stretch of a filled rectangle or a run of
+// framebuffer rows.
 alignas(4) uint8_t pixbuf[8192];
 
 } // namespace

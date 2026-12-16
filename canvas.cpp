@@ -1,4 +1,5 @@
 #include "canvas.h"
+#include <cstdlib>
 #include <cstring>
 
 namespace t3k_pedal {
@@ -54,101 +55,106 @@ void Canvas::Frame(int x, int y, int w, int h, int t, uint16_t color)
 
 namespace {
 
-// Accented vowels: base glyph plus accent. grave = true for à è ì ò ù.
-bool Accent(uint8_t ch, char& base, bool& grave)
+int GlyphIndex(uint8_t ch)
 {
-    switch(ch)
-    {
-        case 0xE0: base = 'a', grave = true; return true;
-        case 0xE8: base = 'e', grave = true; return true;
-        case 0xE9: base = 'e', grave = false; return true;
-        case 0xEC: base = 'i', grave = true; return true;
-        case 0xF2: base = 'o', grave = true; return true;
-        case 0xF9: base = 'u', grave = true; return true;
-    }
-    return false;
+    if(ch >= 32 && ch <= 126)
+        return ch - 32;
+    static const uint8_t extra[] = {0xB7, 0xE0, 0xE8, 0xE9, 0xEC, 0xF2, 0xF9};
+    for(unsigned i = 0; i < sizeof(extra); i++)
+        if(extra[i] == ch)
+            return 95 + i;
+    return '?' - 32;
+}
+
+bool IsArrow(uint8_t ch)
+{
+    return ch >= 0x10 && ch <= 0x13;
+}
+
+int ArrowAdvance(const Font& f)
+{
+    return f.ascent * 3 / 4;
 }
 
 } // namespace
 
-void Canvas::Glyph(int x, int y, uint8_t ch, const FontDef& f, uint16_t color, int scale)
+void Canvas::Blend(int x, int y, uint16_t c, int a)
 {
-    if(ch == 0xB7) // middle dot
+    if(x < 0 || y < 0 || x >= clip_x1_ || x >= kWidth || y >= kHeight || a <= 0)
+        return;
+    uint16_t& d = px_[y * kWidth + x];
+    if(a >= 15)
     {
-        const int d = scale * (f.FontHeight >= 18 ? 3 : 2);
-        FillRect(x + (f.FontWidth * scale - d) / 2, y + (f.FontHeight * scale - d) / 2, d, d, color);
+        d = c;
         return;
     }
-    char base  = 0;
-    bool grave = false;
-    const bool accented = Accent(ch, base, grave);
-    if(accented)
-        ch = (uint8_t)base;
-    if(ch < 32 || ch > 126)
-        ch = '?';
-    const uint16_t* rows = f.data + (ch - 32) * f.FontHeight;
-    // First row of a lowercase body ('a'): accents go in the rows above it,
-    // and an accented i drops its dot.
-    int body = 0;
-    if(accented)
-    {
-        const uint16_t* ar = f.data + ('a' - 32) * f.FontHeight;
-        while(body < f.FontHeight - 1 && !ar[body])
-            body++;
-    }
-    for(int r = 0; r < f.FontHeight; r++)
-    {
-        const uint16_t bits = rows[r];
-        if(!bits || (accented && r < body))
-            continue;
-        for(int c = 0; c < f.FontWidth; c++)
-            if((bits << c) & 0x8000)
-            {
-                const int px = x + c * scale;
-                if(px + scale > clip_x1_)
-                    continue;
-                FillRect(px, y + r * scale, scale, scale, color);
-            }
-    }
-    if(accented)
-    {
-        // A short diagonal just above the body: two steps in the small
-        // fonts, three in the large ones.
-        const int steps = f.FontHeight >= 18 ? 3 : 2;
-        int       top   = body - steps - (body > steps ? 1 : 0);
-        if(top < 0)
-            top = 0;
-        const int cx = x + ((f.FontWidth - 1) / 2) * scale;
-        for(int i = 0; i < steps; i++)
-        {
-            const int dx = grave ? (i - steps / 2) : (steps / 2 - i);
-            FillRect(cx + dx * scale, y + (top + i) * scale, scale, scale, color);
-        }
-    }
+    const int dr = d >> 11, dg = (d >> 5) & 63, db = d & 31;
+    const int sr = c >> 11, sg = (c >> 5) & 63, sb = c & 31;
+    const int r  = dr + ((sr - dr) * a + 7) / 15;
+    const int g  = dg + ((sg - dg) * a + 7) / 15;
+    const int b  = db + ((sb - db) * a + 7) / 15;
+    d            = (uint16_t)((r << 11) | (g << 5) | b);
 }
 
-int Canvas::Text(int x, int y, const char* s, const FontDef& f, uint16_t color, int scale)
+int Canvas::DrawGlyph(int x, int y, uint8_t ch, const Font& f, uint16_t color)
+{
+    if(IsArrow(ch))
+    {
+        // Filled triangle in a square of side s, on the x-height.
+        const int s  = ArrowAdvance(f) - 2;
+        const int cy = y + f.ascent - s / 2 - f.ascent / 4;
+        for(int i = 0; i < s; i++)
+        {
+            const int len = (ch == 0x10 || ch == 0x11) ? (s - 1) - abs(2 * i - (s - 1)) : 0;
+            if(ch == 0x10)
+                FillRect(x + 1, cy - s / 2 + i, len / 2 + 1, 1, color);
+            else if(ch == 0x11)
+                FillRect(x + 1 + s / 2 - len / 2, cy - s / 2 + i, len / 2 + 1, 1, color);
+            else
+            {
+                const int w = ch == 0x12 ? i + 1 : s - i;
+                FillRect(x + 1 + (s - w) / 2, cy - s / 2 + i, w, 1, color);
+            }
+        }
+        return ArrowAdvance(f);
+    }
+    const Glyph&   g   = f.glyphs[GlyphIndex(ch)];
+    const uint8_t* p   = f.bits + g.offset;
+    const int      row = (g.w + 1) / 2;
+    for(int r = 0; r < g.h; r++)
+        for(int c = 0; c < g.w; c++)
+        {
+            const uint8_t b = p[r * row + c / 2];
+            const int     a = (c & 1) ? (b & 15) : (b >> 4);
+            if(a)
+                Blend(x + g.x + c, y + g.y + r, color, a);
+        }
+    return g.advance;
+}
+
+int Canvas::Text(int x, int y, const char* s, const Font& f, uint16_t color)
 {
     int cx = x;
     for(const unsigned char* p = (const unsigned char*)s; *p; p++)
     {
         if(cx >= clip_x1_)
             break;
-        Glyph(cx, y, *p, f, color, scale);
-        cx += f.FontWidth * scale;
+        cx += DrawGlyph(cx, y, *p, f, color);
     }
     return cx - x;
 }
 
-int Canvas::TextWidth(const char* s, const FontDef& f, int scale)
+int Canvas::TextWidth(const char* s, const Font& f)
 {
-    return (int)strlen(s) * f.FontWidth * scale;
+    int w = 0;
+    for(const unsigned char* p = (const unsigned char*)s; *p; p++)
+        w += IsArrow(*p) ? ArrowAdvance(f) : f.glyphs[GlyphIndex(*p)].advance;
+    return w;
 }
 
-int Canvas::TextIn(int x, int y, int w, const char* s, const FontDef& f, uint16_t color,
-                   Align a, int scale)
+int Canvas::TextIn(int x, int y, int w, const char* s, const Font& f, uint16_t color, Align a)
 {
-    const int tw = TextWidth(s, f, scale);
+    const int tw = TextWidth(s, f);
     int       tx = x;
     if(tw < w)
     {
@@ -157,71 +163,88 @@ int Canvas::TextIn(int x, int y, int w, const char* s, const FontDef& f, uint16_
         else if(a == Align::RIGHT)
             tx = x + w - tw;
     }
-    clip_x1_ = x + w;
-    const int drawn = Text(tx, y, s, f, color, scale);
+    clip_x1_        = x + w < kWidth ? x + w : kWidth;
+    const int drawn = Text(tx, y, s, f, color);
     clip_x1_        = kWidth;
     return drawn;
 }
 
 namespace {
 
-// Splits s into lines of at most max_chars, breaking at spaces where it
-// can. Calls emit(start, len) per line; returns the line count.
+// Greedy word wrap by pixel width. Calls emit(index, text, len) per line;
+// stops when emit returns false. Returns the number of lines.
 template <typename Emit>
-int Wrap(const char* s, int max_chars, Emit emit)
+int Wrap(const char* s, int w, const Font& f, Emit emit)
 {
-    int lines = 0;
-    int n     = (int)strlen(s);
-    int i     = 0;
-    if(max_chars < 1)
-        max_chars = 1;
+    char      buf[96];
+    int       lines = 0;
+    const int n     = (int)strlen(s);
+    int       i     = 0;
     while(i < n)
     {
         while(i < n && s[i] == ' ')
             i++;
         if(i >= n)
             break;
-        int len = n - i;
-        if(len > max_chars)
+        // Extend word by word while the line fits.
+        int end = i, last_fit = -1;
+        while(end < n)
         {
-            len = max_chars;
-            int brk = -1;
-            for(int k = i + max_chars; k > i; k--)
-                if(s[k] == ' ')
-                {
-                    brk = k;
-                    break;
-                }
-            if(brk > i)
-                len = brk - i;
+            int next = end;
+            while(next < n && s[next] == ' ')
+                next++;
+            while(next < n && s[next] != ' ')
+                next++;
+            int len = next - i;
+            if(len > (int)sizeof(buf) - 1)
+                break;
+            memcpy(buf, s + i, len);
+            buf[len] = '\0';
+            if(Canvas::TextWidth(buf, f) > w)
+                break;
+            last_fit = next;
+            end      = next;
         }
-        if(!emit(lines, s + i, len))
-            return lines + 1;
+        if(last_fit < 0)
+        {
+            // One word wider than the line: cut it by characters.
+            int len = 1;
+            while(i + len < n && s[i + len] != ' ')
+            {
+                memcpy(buf, s + i, len + 1);
+                buf[len + 1] = '\0';
+                if(Canvas::TextWidth(buf, f) > w)
+                    break;
+                len++;
+            }
+            last_fit = i + len;
+        }
+        const bool more = emit(lines, s + i, last_fit - i);
         lines++;
-        i += len;
+        i = last_fit;
+        if(!more)
+            break;
     }
     return lines;
 }
 
 } // namespace
 
-int Canvas::WrapLines(int w, const char* s, const FontDef& f)
+int Canvas::WrapLines(int w, const char* s, const Font& f)
 {
-    return Wrap(s, w / f.FontWidth, [](int, const char*, int) { return true; });
+    return Wrap(s, w, f, [](int, const char*, int) { return true; });
 }
 
-int Canvas::TextWrap(int x, int y, int w, const char* s, const FontDef& f, uint16_t color,
+int Canvas::TextWrap(int x, int y, int w, const char* s, const Font& f, uint16_t color,
                      int max_lines, int line_gap, Align a)
 {
-    char line[64];
-    return Wrap(s, w / f.FontWidth, [&](int idx, const char* p, int len) {
-        if(idx >= max_lines)
-            return false;
+    char line[96];
+    return Wrap(s, w, f, [&](int idx, const char* p, int len) {
         if(len > (int)sizeof(line) - 1)
             len = sizeof(line) - 1;
         memcpy(line, p, len);
         line[len] = '\0';
-        TextIn(x, y + idx * (f.FontHeight + line_gap), w, line, f, color, a);
+        TextIn(x, y + idx * (f.height + line_gap), w, line, f, color, a);
         return idx + 1 < max_lines;
     });
 }

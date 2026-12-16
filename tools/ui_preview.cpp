@@ -3,7 +3,7 @@
 // output folder given as the only argument.
 //
 //   g++ -std=c++17 -I. -IlibDaisy/src tools/ui_preview.cpp ui.cpp canvas.cpp
-//       -x c libDaisy/src/util/oled_fonts.c -o /tmp/ui_preview
+//       fonts.cpp -o /tmp/ui_preview
 //   /tmp/ui_preview /tmp/screens
 
 #include "ui.h"

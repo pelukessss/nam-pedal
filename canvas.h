@@ -1,6 +1,6 @@
 // 320x240 RGB565 framebuffer with the few drawing primitives the screens
-// need: rectangles (square or rounded), bitmap text (libDaisy fonts, scaled,
-// with the Italian accented vowels), word-wrapped text.
+// need: rectangles (square or rounded) and anti-aliased text in the mockup's
+// fonts (fonts.h, made by tools/make_fonts.py), word-wrapped if needed.
 //
 // The screens are redrawn whole into this buffer each frame; St7789::Flush
 // then sends only the rows that differ from what the panel already shows.
@@ -10,7 +10,6 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
-#include "util/oled_fonts.h"
 
 namespace t3k_pedal {
 
@@ -23,6 +22,30 @@ constexpr uint16_t Hex(uint32_t rgb)
 {
     return Rgb((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
 }
+
+// Anti-aliased bitmap font: 4-bit coverage, rows packed two pixels a byte.
+// Glyphs cover bytes 32..126, then 0xB7 and the accented vowels
+// 0xE0 0xE8 0xE9 0xEC 0xF2 0xF9 (Latin-1).
+struct Glyph
+{
+    uint32_t offset; // into Font::bits
+    uint8_t  w, h;
+    int8_t   x, y;   // from the pen position and the top of the line
+    uint8_t  advance;
+};
+struct Font
+{
+    uint8_t         height; // line height (ascent + descent)
+    uint8_t         ascent;
+    const Glyph*    glyphs;
+    const uint8_t*  bits;
+};
+
+// Bytes drawn as small triangles, for the arrows of the mockup.
+constexpr char kArrowRight = '\x10'; // ▸
+constexpr char kArrowLeft  = '\x11'; // ◂
+constexpr char kArrowUp    = '\x12'; // ▲
+constexpr char kArrowDown  = '\x13'; // ▼
 
 enum class Align
 {
@@ -49,24 +72,24 @@ class Canvas
     // Outline of the given thickness, drawn inside the rectangle.
     void Frame(int x, int y, int w, int h, int t, uint16_t color);
 
-    // Single line of text, transparent background. Bytes 32..126 are ASCII;
-    // 0xE0 à, 0xE8 è, 0xE9 é, 0xEC ì, 0xF2 ò, 0xF9 ù (Latin-1) are drawn as
-    // the vowel with an accent. Returns the width drawn.
-    int Text(int x, int y, const char* s, const FontDef& f, uint16_t color, int scale = 1);
-    // As Text, aligned in [x, x+w); clipped to w.
-    int TextIn(int x, int y, int w, const char* s, const FontDef& f, uint16_t color,
-               Align a = Align::LEFT, int scale = 1);
-    // Word-wrapped into width w, at most max_lines lines (the last one is
-    // cut). Returns the number of lines used.
-    int TextWrap(int x, int y, int w, const char* s, const FontDef& f, uint16_t color,
-                 int max_lines, int line_gap = 2, Align a = Align::LEFT);
+    // One line of text, top of the line box at y, transparent background.
+    // Returns the width drawn.
+    int Text(int x, int y, const char* s, const Font& f, uint16_t color);
+    // As Text, aligned in [x, x+w) and clipped to it.
+    int TextIn(int x, int y, int w, const char* s, const Font& f, uint16_t color,
+               Align a = Align::LEFT);
+    // Word-wrapped into width w, at most max_lines lines. Returns the
+    // number of lines drawn.
+    int TextWrap(int x, int y, int w, const char* s, const Font& f, uint16_t color,
+                 int max_lines, int line_gap = 1, Align a = Align::LEFT);
     // Lines TextWrap would need for s.
-    static int WrapLines(int w, const char* s, const FontDef& f);
+    static int WrapLines(int w, const char* s, const Font& f);
 
-    static int TextWidth(const char* s, const FontDef& f, int scale = 1);
+    static int TextWidth(const char* s, const Font& f);
 
   private:
-    void Glyph(int x, int y, uint8_t ch, const FontDef& f, uint16_t color, int scale);
+    int  DrawGlyph(int x, int y, uint8_t ch, const Font& f, uint16_t color);
+    void Blend(int x, int y, uint16_t color, int alpha16);
     uint16_t* px_;
     int       clip_x1_ = kWidth; // right clip for TextIn
 };

@@ -45,6 +45,7 @@
 #include "controls.h"
 #include "st7789.h"
 #include "canvas.h"
+#include "fonts.h"
 #include "ui.h"
 #include "watchdog.h"
 #include <algorithm>
@@ -1289,7 +1290,7 @@ int main(void)
             System::Delay(kMuteTimeoutMs);
             relay.Write(false);
             canvas.Fill(0);
-            canvas.TextIn(0, 110, Canvas::kWidth, "Aggiornamento firmware", Font_11x18,
+            canvas.TextIn(0, 110, Canvas::kWidth, "Aggiornamento firmware", fonts::kDisplay17,
                           Hex(0xf0b44a), Align::CENTER);
             lcd.Flush(frame_px, shown_px);
             System::ResetToBootloader(
