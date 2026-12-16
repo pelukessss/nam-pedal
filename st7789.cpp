@@ -1,6 +1,7 @@
 #include "st7789.h"
 #include "t3k_pedal.h"
 #include "daisy_seed.h"
+#include <cstring>
 
 using namespace daisy;
 
@@ -20,10 +21,11 @@ constexpr uint32_t kSpiTimeoutMs = 100;
 constexpr size_t   kChunk        = 4096; // bytes per HAL transfer
 
 SpiHandle spi;
-GPIO      pin_cs, pin_dc, pin_rst, pin_bl;
+GPIO      pin_cs, pin_dc, pin_rst;
+PWMHandle backlight_pwm;
 
-// Scratch for pixel runs: one glyph at the largest size in use
-// (Font_16x26 x2 = 32 x 52 px) or a stretch of a filled rectangle.
+// Scratch for pixel runs: a stretch of a filled rectangle or a run of
+// framebuffer rows.
 alignas(4) uint8_t pixbuf[8192];
 
 } // namespace
@@ -66,9 +68,12 @@ void St7789::Init()
     pin_cs.Init(pins::kLcdCs, GPIO::Mode::OUTPUT);
     pin_dc.Init(pins::kLcdDc, GPIO::Mode::OUTPUT);
     pin_rst.Init(pins::kLcdReset, GPIO::Mode::OUTPUT);
-    pin_bl.Init(pins::kLcdBacklight, GPIO::Mode::OUTPUT);
     pin_cs.Write(true);
-    pin_bl.Write(false);
+    // Backlight off until the first frame is on the panel. TIM3 runs at
+    // 240 MHz: a 16-bit period gives ~3.7 kHz PWM, above anything visible.
+    backlight_pwm.Init(PWMHandle::Config(PWMHandle::Config::Peripheral::TIM_3, 0, 0xffff));
+    backlight_pwm.Channel3().Init(PWMHandle::Channel::Config(pins::kLcdBacklight));
+    backlight_pwm.Channel3().Set(0.0f);
 
     SpiHandle::Config cfg;
     cfg.periph         = SpiHandle::Config::Peripheral::SPI_1;
@@ -109,9 +114,9 @@ void St7789::Init()
     System::Delay(20);
 }
 
-void St7789::SetBacklight(bool on)
+void St7789::SetBrightness(float level)
 {
-    pin_bl.Write(on);
+    backlight_pwm.Channel3().Set(level);
 }
 
 void St7789::FillRect(int x, int y, int w, int h, uint16_t color)
@@ -146,51 +151,62 @@ void St7789::FillRect(int x, int y, int w, int h, uint16_t color)
     pin_cs.Write(true);
 }
 
-int St7789::TextWidth(const char* text, const FontDef& font, int scale)
+void St7789::Flush(const uint16_t* fb, uint16_t* shown, bool force)
 {
-    int n = 0;
-    while(text[n])
-        n++;
-    return n * font.FontWidth * scale;
-}
-
-int St7789::DrawText(int            x,
-                     int            y,
-                     const char*    text,
-                     const FontDef& font,
-                     int            scale,
-                     uint16_t       fg,
-                     uint16_t       bg)
-{
-    const int gw = font.FontWidth * scale;
-    const int gh = font.FontHeight * scale;
-    if((size_t)gw * gh * 2 > sizeof(pixbuf) || y < 0 || y + gh > kHeight)
-        return 0;
-    int cx = x;
-    for(const char* p = text; *p; p++)
+    constexpr size_t kRowBytes = kWidth * 2;
+    constexpr int    kRowsPerTx = sizeof(pixbuf) / kRowBytes;
+    int y = 0;
+    while(y < kHeight)
     {
-        if(cx + gw > kWidth)
-            break;
-        char ch = *p;
-        if(ch < 32 || ch > 126)
-            ch = '?';
-        const uint16_t* rows = font.data + (ch - 32) * font.FontHeight;
-        size_t          k    = 0;
-        for(int r = 0; r < gh; r++)
-        {
-            const uint16_t bits = rows[r / scale];
-            for(int c = 0; c < gw; c++)
+        // Next run of changed rows, and the columns that changed in it.
+        auto row_diff = [&](int r, int& x0, int& x1) {
+            const uint16_t* a = fb + r * kWidth;
+            const uint16_t* b = shown + r * kWidth;
+            if(!force && memcmp(a, b, kRowBytes) == 0)
+                return false;
+            x0 = 0;
+            x1 = kWidth - 1;
+            if(!force)
             {
-                const uint16_t px = ((bits << (c / scale)) & 0x8000) ? fg : bg;
-                pixbuf[k++]       = px >> 8;
-                pixbuf[k++]       = px & 0xff;
+                while(a[x0] == b[x0])
+                    x0++;
+                while(a[x1] == b[x1])
+                    x1--;
             }
+            return true;
+        };
+        int x0, x1;
+        if(!row_diff(y, x0, x1))
+        {
+            y++;
+            continue;
         }
-        Window(cx, y, cx + gw - 1, y + gh - 1);
+        int y1 = y;
+        int a0, a1;
+        while(y1 + 1 < kHeight && y1 + 1 - y < kRowsPerTx && row_diff(y1 + 1, a0, a1))
+        {
+            y1++;
+            if(a0 < x0)
+                x0 = a0;
+            if(a1 > x1)
+                x1 = a1;
+        }
+        // Pack rows y..y1, columns x0..x1, big-endian as the panel wants.
+        size_t k = 0;
+        for(int r = y; r <= y1; r++)
+        {
+            const uint16_t* src = fb + r * kWidth;
+            for(int c = x0; c <= x1; c++)
+            {
+                pixbuf[k++] = src[c] >> 8;
+                pixbuf[k++] = src[c] & 0xff;
+            }
+            memcpy(shown + r * kWidth, src, kRowBytes);
+        }
+        Window(x0, y, x1, y1);
         Data(pixbuf, k);
-        cx += gw;
+        y = y1 + 1;
     }
-    return cx - x;
 }
 
 } // namespace t3k_pedal
