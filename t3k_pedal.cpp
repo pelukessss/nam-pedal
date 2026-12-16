@@ -37,7 +37,12 @@
 // Applied to the audio so far: bypass, gain, volume, master, input
 // calibration and preset input, EQ, gate threshold, channel model and CH 2
 // level, screen brightness. Gate times, crossfades and 10-20 ms ramps come
-// in step 4; presets and settings are kept in flash from step 3.
+// in step 4.
+//
+// Storage (step 3): presets, global settings and the last preset used live
+// in the last 256 KB of the QSPI chip (storage.*, written through flash_raw.*
+// from ITCM), outside the TONE3000 bank and the firmware; the pedal starts on
+// the last preset used.
 
 #include "daisy_seed.h"
 #include "t3k_pedal.h"
@@ -48,6 +53,7 @@
 #include "fonts.h"
 #include "ui.h"
 #include "watchdog.h"
+#include "storage.h"
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
@@ -136,7 +142,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.2";
+static constexpr const char* kFirmwareVersion = "0.3";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -853,18 +859,34 @@ struct BypassControl
 };
 static BypassControl bypass;
 
-// Preset change with the output muted around the load: while the engine
-// reloads, the callback falls back to passthrough, which would otherwise be
-// heard as a burst of dry signal. (Crossfades between presets: step 4.)
-static void SwitchToPresetMuted(int idx)
+// Work that has to happen with the output muted: a model change (while the
+// engine reloads, the callback falls back to passthrough, which would be
+// heard as a burst of dry signal; crossfades come in step 4) and writing the
+// flash (the callback can't run at all then: flash_raw.h). Both in one dip
+// when they come together.
+static bool MutedWork(int model, storage::Record* save)
 {
     const float restore = out_target;
     out_target          = 0.0f;
     const uint32_t t0   = System::GetNow();
     while(out_level > 0.0f && System::GetNow() - t0 < kMuteTimeoutMs)
         System::Delay(1);
-    SwitchToPreset(idx);
+    bool saved = true;
+    if(save)
+    {
+        // Two more blocks, so both halves of the DMA buffer hold silence:
+        // the DMA keeps replaying them while the flash is written.
+        const uint32_t c0 = cb_count;
+        while(cb_count - c0 < 3 && System::GetNow() - t0 < kMuteTimeoutMs + 5) {}
+        KeepAlive();
+        saved = storage::Save(*save);
+        LOG("Settings saved: %s, %lu ms", saved ? "OK" : "FAILED",
+            (unsigned long)storage::LastSaveMs());
+    }
+    if(model >= 0)
+        SwitchToPreset(model);
     out_target = restore;
+    return saved;
 }
 
 
@@ -1094,6 +1116,78 @@ struct Applied
 // so turning through the models on the Canali page doesn't load each one.
 static constexpr uint32_t kModelSettleMs = 250;
 
+// ── Presets and settings in flash (step 3) ───────────────────────────────
+//
+// Saved, per the spec's table: presets with Salva and the last preset used
+// at once (together with the model change when one is due, so there is a
+// single dip); the global settings "subito", which here means on leaving the
+// Sistema and MIDI pages, or kGlobalsSaveDelayMs after the last change while
+// still on them, so turning a knob doesn't write at every step. Bypass, the
+// active channel and the EQ tiles are not saved.
+
+static constexpr uint32_t kGlobalsSaveDelayMs = 3000;
+static storage::Record    flash_rec; // what the flash holds now
+static storage::Record    want_rec;  // what it should hold
+static Globals            seen_glob;
+static uint32_t           glob_changed_t = 0;
+
+static void FillRecord(storage::Record& r)
+{
+    memset(static_cast<void*>(&r), 0, sizeof(r));
+    r.glob    = ui.Glob();
+    r.current = (uint8_t)ui.Current();
+    for(int i = 0; i < kNumPresets; i++)
+        r.presets[i] = ui.PresetAt(i);
+}
+
+static bool OnSettingsPage()
+{
+    const Screen s = ui.CurrentScreen();
+    return s == Screen::SYS1 || s == Screen::SYS2 || s == Screen::MIDI
+           || s == Screen::MIDI_OUT;
+}
+
+// The record to write when a save is due, else nullptr.
+static storage::Record* PendingSave(uint32_t now)
+{
+    FillRecord(want_rec);
+    const bool presets
+        = want_rec.current != flash_rec.current
+          || memcmp(want_rec.presets, flash_rec.presets, sizeof(want_rec.presets)) != 0;
+    const bool glob = memcmp(&want_rec.glob, &flash_rec.glob, sizeof(Globals)) != 0;
+    if(memcmp(&want_rec.glob, &seen_glob, sizeof(Globals)) != 0)
+    {
+        seen_glob      = want_rec.glob;
+        glob_changed_t = now;
+    }
+    const bool glob_due
+        = glob && (!OnSettingsPage() || now - glob_changed_t >= kGlobalsSaveDelayMs);
+    return (presets || glob_due) ? &want_rec : nullptr;
+}
+
+static void AfterSave(bool ok, uint32_t now)
+{
+    // Even after a failure: retrying at once would mean a dip in the sound
+    // every loop. The next change tries again.
+    flash_rec = want_rec;
+    if(!ok)
+        ui.Notify("Errore nel salvataggio", now);
+}
+
+static bool ModelSwitchPending()
+{
+    const int m = ui.Sound().model[ui.Channel()];
+    return m != current_preset && m < num_models;
+}
+
+static void SaveIfDue(uint32_t now)
+{
+    if(bypass.phase != BypassControl::Phase::IDLE || ModelSwitchPending())
+        return; // the model change will take the save along
+    if(storage::Record* rec = PendingSave(now))
+        AfterSave(MutedWork(-1, rec), now);
+}
+
 static void ApplySound(Applied& a, uint32_t now)
 {
     const Preset&  p = ui.Sound();
@@ -1142,7 +1236,12 @@ static void ApplySound(Applied& a, uint32_t now)
         a.pending_t     = now;
     }
     if(model != current_preset && model < num_models && now - a.pending_t >= kModelSettleMs)
-        SwitchToPresetMuted(model);
+    {
+        storage::Record* rec = PendingSave(now);
+        const bool       ok  = MutedWork(model, rec);
+        if(rec)
+            AfterSave(ok, now);
+    }
 }
 
 int main(void)
@@ -1202,9 +1301,25 @@ int main(void)
     eq.Init(hw.AudioSampleRate());
     gate.Init(hw.AudioSampleRate()); // threshold -60 dBFS until step 4
 
-    // Boot model: CH 1 of preset P01 (its default model is the bank's
-    // first entry); step 3 restores the last preset used.
-    current_preset = 0;
+    // Interface state: presets, settings and the last preset used come back
+    // from flash (defaults on the first boot). The models are the bank's
+    // entries.
+    InitModelNames();
+    ui.Init(num_models, ModelNameAt, System::GetNow());
+    {
+        storage::Record rec;
+        const bool      found = storage::Load(rec);
+        if(found)
+            ui.Restore(rec.presets, rec.glob, rec.current);
+        LOG("Stored settings: %s, preset P%02d", found ? "found" : "none (defaults)",
+            ui.Current() + 1);
+        FillRecord(flash_rec);
+        seen_glob = flash_rec.glob;
+    }
+
+    // Boot model: CH 1 of the last preset used (spec: "All'accensione il
+    // pedale carica l'ultimo preset usato, effetto attivo, CH 1").
+    current_preset = ui.Sound().model[0] < num_models ? ui.Sound().model[0] : 0;
     LOG("Loading model from bank at 0x%08lX", (unsigned long)MODEL_BANK_ADDR);
     model_loaded = LoadPreset((uint32_t)current_preset);
     LOG("Model load: %s", model_loaded ? "OK" : "FAILED");
@@ -1251,10 +1366,6 @@ int main(void)
 
     Controls::Init();
 
-    // Interface. Presets start at their defaults until step 3 stores them;
-    // the models are the bank's entries.
-    InitModelNames();
-    ui.Init(num_models, ModelNameAt, System::GetNow());
     ui.SetSystemInfo(kFirmwareVersion, watchdog::ResetCount());
 
     // Power-on: effect active (spec: "All'accensione ... effetto attivo").
@@ -1311,6 +1422,7 @@ int main(void)
         ApplySound(applied, now);
         now = System::GetNow(); // a model load may have taken a while
         bypass.Update(now);
+        SaveIfDue(now);
 
         if(now - last_draw >= kDrawPeriodMs)
         {

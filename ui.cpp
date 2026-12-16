@@ -443,6 +443,64 @@ void Ui::Init(int num_models, ModelNameFn model_name, uint32_t now)
     (void)now;
 }
 
+namespace {
+template <typename T>
+T Clamp(int v, int lo, int hi)
+{
+    return (T)(v < lo ? lo : v > hi ? hi : v);
+}
+bool Flag(const bool& b)
+{
+    uint8_t raw;
+    memcpy(&raw, &b, 1); // a stored byte may be anything
+    return raw != 0;
+}
+} // namespace
+
+void Ui::Restore(const Preset* presets, const Globals& glob, int current)
+{
+    const int max_model = num_models_ > 0 ? num_models_ - 1 : 0;
+    for(int i = 0; i < kNumPresets; i++)
+    {
+        Preset p = presets[i];
+        p.name[kNameMax] = '\0';
+        for(int k = 0; k < kNameMax && p.name[k]; k++)
+            if((uint8_t)p.name[k] < 0x20)
+                p.name[k] = ' ';
+        if(p.name[0] == '\0')
+            snprintf(p.name, sizeof(p.name), "Senza nome");
+        p.color    = Clamp<uint8_t>(p.color, 0, kNumColors - 1);
+        p.model[0] = Clamp<uint8_t>(p.model[0], 0, max_model);
+        p.model[1] = Clamp<uint8_t>(p.model[1], 0, max_model);
+        p.level_b  = Clamp<int8_t>(p.level_b, -12, 12);
+        p.gain     = Clamp<int8_t>(p.gain, -20, 20);
+        p.volume   = Clamp<int8_t>(p.volume, -30, 6);
+        p.bass     = Clamp<int8_t>(p.bass, -12, 12);
+        p.mid      = Clamp<int8_t>(p.mid, -12, 12);
+        p.treble   = Clamp<int8_t>(p.treble, -12, 12);
+        p.eq_on    = Flag(p.eq_on);
+        p.gate_on  = Flag(p.gate_on);
+        p.gate_thr = Clamp<int8_t>(p.gate_thr, -100, -20);
+        p.gate_att = Clamp<uint8_t>(p.gate_att, 1, 200);
+        p.gate_rel = Clamp<uint16_t>(p.gate_rel, 5, 500);
+        p.gate_hys = Clamp<uint8_t>(p.gate_hys, 0, 20);
+        p.gate_src = Clamp<uint8_t>(p.gate_src, 0, 1);
+        p.in_trim  = Clamp<int8_t>(p.in_trim, -12, 12);
+        presets_[i] = p;
+    }
+    glob_.master      = Clamp<int8_t>(glob.master, -30, 6);
+    glob_.in_cal      = Clamp<int8_t>(glob.in_cal, -12, 12);
+    glob_.brightness  = Clamp<uint8_t>(glob.brightness, 10, 100);
+    glob_.bypass_full = Flag(glob.bypass_full);
+    glob_.midi_ch     = Clamp<uint8_t>(glob.midi_ch, 1, 16);
+    glob_.cc_bypass   = Clamp<uint8_t>(glob.cc_bypass, 0, 127);
+    glob_.cc_channel  = Clamp<uint8_t>(glob.cc_channel, 0, 127);
+    glob_.pc_on       = Flag(glob.pc_on);
+    glob_.midi_out    = Clamp<uint8_t>(glob.midi_out, 0, 2);
+    cur_      = Clamp<int>(current, 0, kNumPresets - 1);
+    modified_ = false;
+}
+
 void Ui::SetSystemInfo(const char* fw_version, uint32_t watchdog_resets)
 {
     fw_version_ = fw_version;

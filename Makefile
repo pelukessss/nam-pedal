@@ -21,7 +21,7 @@ A2_ENGINE_DIR = nam-a2-engine
 A2LITE_DIR    = $(A2_ENGINE_DIR)/engines/cortex-m7/a2lite
 NAMB_DIR      = $(A2_ENGINE_DIR)/namb
 
-CPP_SOURCES = t3k_pedal.cpp controls.cpp st7789.cpp watchdog.cpp canvas.cpp ui.cpp fonts.cpp
+CPP_SOURCES = t3k_pedal.cpp controls.cpp st7789.cpp watchdog.cpp canvas.cpp ui.cpp fonts.cpp storage.cpp flash_raw.cpp
 C_SOURCES = $(A2LITE_DIR)/nam_a2lite.c $(NAMB_DIR)/namb_reader.c
 
 C_INCLUDES = -I. -I$(A2LITE_DIR) -I$(NAMB_DIR)
@@ -87,7 +87,8 @@ $(BUILD_DIR)/nam_a2lite.o $(BUILD_DIR)/t3k_pedal.o: $(A2LITE_DIR)/nam_a2lite.h
 
 ITCM_LDS = $(A2_ENGINE_DIR)/bench/cortex-m7/daisy_seed/itcm_section.lds
 ITCM_EXTRA_OBJS = conv_engine fft_backend_cmsis arm_cfft_f32 arm_cfft_radix8_f32 \
-                  arm_rfft_fast_f32 cmsis_bitreversal
+                  arm_rfft_fast_f32 cmsis_bitreversal \
+                  flash_raw
 $(BUILD_DIR)/$(TARGET).lds: $(SYSTEM_FILES_DIR)/STM32H750IB_qspi.lds $(ITCM_LDS) Makefile | $(BUILD_DIR)
 	awk -v extra='$(ITCM_EXTRA_OBJS)' \
 	    'FNR == NR { blk = blk $$0 "\n"; \

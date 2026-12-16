@@ -84,6 +84,10 @@ class Ui
 
     // Presets start at their defaults; step 3 will load them from flash.
     void Init(int num_models, ModelNameFn model_name, uint32_t now);
+    // Presets, settings and last preset read back from flash (step 3), after
+    // Init. Values out of range (a damaged or older record, a smaller model
+    // bank) are brought back into range.
+    void Restore(const Preset* presets, const Globals& glob, int current);
     void SetSystemInfo(const char* fw_version, uint32_t watchdog_resets);
 
     void HandleEvent(const ControlEvent& ev, uint32_t now);
@@ -91,6 +95,7 @@ class Ui
     void Render(Canvas& c, const Meters& m, uint32_t now) const;
 
     // Actions also reachable over MIDI.
+    void Notify(const char* text, uint32_t now) { Toast(text, now); }
     void ToggleBypass();
     void ToggleChannel();
     void Load(int index, bool from_midi, uint32_t now);
@@ -101,6 +106,7 @@ class Ui
     bool           Active() const { return active_; }
     int            Channel() const { return channel_; } // 0 = CH 1, 1 = CH 2
     int            Current() const { return cur_; }
+    const Preset&  PresetAt(int i) const { return presets_[i]; }
     Screen         CurrentScreen() const { return screen_; }
     // Preset changes made on the pedal (not over MIDI): MIDI OUT sends a
     // Program Change for each (step 5).

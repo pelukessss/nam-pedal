@@ -43,7 +43,7 @@ int main(int argc, char** argv)
     Ui                ui;
     uint32_t          now = 1000;
     ui.Init(4, Model, now);
-    ui.SetSystemInfo("0.2", 0);
+    ui.SetSystemInfo("0.3", 0);
     Meters m;
     m.in  = 0.62f;
     m.out = 0.88f;
