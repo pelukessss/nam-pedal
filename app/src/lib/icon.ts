@@ -6,15 +6,23 @@
 // A library entry's `image` picks the source:
 //   undefined  the first picture of block 1's TONE3000 tone (the default)
 //   null       no picture
+//   builtin:id one of the app's own pictures (builtinIcons.ts)
 //   string     a picture from the computer, already scaled, as a PNG data URL
 
 import type { Preset } from './flash';
+import { builtinById, builtinUrl, isBuiltin } from './builtinIcons';
 
 export const ICON_SIZE = 64; // must match Ui::kIconSize in ui.h
 
 /** Where the entry's picture comes from, or null for none. */
-export const iconSource = (p: Preset): string | null =>
-  p.image === null ? null : p.image ?? p.nam?.tone.images?.[0] ?? null;
+export function iconSource(p: Preset): string | null {
+  if (p.image === null) return null;
+  if (p.image && isBuiltin(p.image)) {
+    const icon = builtinById(p.image);
+    return icon ? builtinUrl(icon) : null;
+  }
+  return p.image ?? p.nam?.tone.images?.[0] ?? null;
+}
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

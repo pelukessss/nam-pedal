@@ -1,10 +1,12 @@
 // Picture of a library entry for the pedal's PLAY screen (lib/icon.ts): by
-// default the TONE3000 tone's picture, or one from the computer, or none.
+// default the TONE3000 tone's picture, or one of the app's own (builtinIcons),
+// or one from the computer, or none.
 // The preview is the 64x64 picture the pedal will get.
 import { useEffect, useState } from 'react';
 import { ImageOff, ImagePlus, RotateCcw } from 'lucide-react';
 import type { Preset } from '../lib/flash';
 import { fileToIcon, iconPreview, iconSource } from '../lib/icon';
+import { BUILTIN_ICONS, builtinById, builtinRef, builtinUrl, isBuiltin } from '../lib/builtinIcons';
 
 interface Props {
   preset: Preset;
@@ -48,7 +50,9 @@ export function IconPicker({ preset, onChange, onError }: Props) {
       ? 'Nessuna immagine: il pedale mostra solo il nome.'
       : failed
         ? 'Immagine non leggibile: il pedale mostrerà solo il nome.'
-        : typeof preset.image === 'string'
+        : typeof preset.image === 'string' && isBuiltin(preset.image)
+          ? `Icona: ${builtinById(preset.image)?.label ?? 'non più disponibile'}.`
+          : typeof preset.image === 'string'
           ? 'Immagine dal computer.'
           : source
             ? 'Immagine del tono TONE3000.'
@@ -81,6 +85,23 @@ export function IconPicker({ preset, onChange, onError }: Props) {
             )}
           </div>
         </div>
+      </div>
+      <div className="icon-grid" role="radiogroup" aria-label="Icone dell'app">
+        {BUILTIN_ICONS.map((icon) => {
+          const ref = builtinRef(icon.id);
+          return (
+            <button
+              key={icon.id}
+              className={`icon-choice${preset.image === ref ? ' active' : ''}`}
+              role="radio"
+              aria-checked={preset.image === ref}
+              title={icon.label}
+              onClick={() => onChange(ref)}
+            >
+              <img src={builtinUrl(icon)} alt={icon.label} />
+            </button>
+          );
+        })}
       </div>
     </div>
   );

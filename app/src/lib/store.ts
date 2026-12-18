@@ -59,7 +59,7 @@ export function normalizeModels(raw: unknown): Preset[] {
         nam2: p.nam2 ?? null,
         ir: p.ir ?? null,
         name: typeof p.name === 'string' ? p.name : '',
-        image: p.image === null || (typeof p.image === 'string' && p.image.startsWith('data:image/')) ? p.image : undefined,
+        image: p.image === null || (typeof p.image === 'string' && (p.image.startsWith('data:image/') || p.image.startsWith('builtin:'))) ? p.image : undefined,
       }),
     );
 }
