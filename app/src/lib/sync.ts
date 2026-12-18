@@ -1,11 +1,13 @@
-// "Sync from pedal": turn the bank directory read over serial into preset
-// state, resolving each TONE3000 model id back to its tone and sibling models
-// (Get Model -> Get Tone -> List Models). Blocks that can't be resolved (id 0
-// from an older bank or a command-line pack, a tone made private or deleted)
-// are left empty and reported in `warnings`.
+// "Read from pedal": turn the bank directory read over serial into the model
+// library, resolving each TONE3000 model id back to its tone and sibling models
+// (Get Model -> Get Tone -> List Models), and each local file id to the file
+// kept in this browser. Blocks that can't be resolved (id 0 from an older bank
+// or a command-line pack, a tone made private or deleted, a local file this
+// browser doesn't have) are left empty and reported in `warnings`.
 
 import type { Block, NamBlock, Preset } from './flash';
-import { NUM_PRESETS, emptyPresets, isNamFile, isIrFile } from './flash';
+import { MAX_MODELS, emptyModel, isNamFile, isIrFile } from './flash';
+import { getLocalFile, isLocalId, localBlock } from './files';
 import type { PedalBank } from './serial';
 import type { Model, Tone, PaginatedResponse } from '../types';
 
@@ -16,12 +18,17 @@ export interface SyncClient {
 }
 
 export interface SyncResult {
-  presets: Preset[]; // NAM blocks have namJson = null; the caller validates them
+  presets: Preset[]; // the library; NAM blocks have namJson = null, the caller validates them
   selected: number;
   warnings: string[];
 }
 
 async function resolveBlock(client: SyncClient, modelId: number, want: 'nam' | 'ir'): Promise<Block> {
+  if (isLocalId(modelId)) {
+    const file = await getLocalFile(modelId);
+    if (!file) throw new Error('file dal computer non presente in questo browser');
+    return localBlock(modelId, file.name, want === 'ir');
+  }
   const model = await client.getModel(modelId);
   const [tone, list] = await Promise.all([client.getTone(model.tone_id), client.listModels(model.tone_id)]);
   const models = list.data.filter(want === 'nam' ? isNamFile : isIrFile);
@@ -32,42 +39,43 @@ async function resolveBlock(client: SyncClient, modelId: number, want: 'nam' | '
 }
 
 export async function resolvePedalBank(bank: PedalBank, client: SyncClient): Promise<SyncResult> {
-  const presets = emptyPresets();
+  const presets: Preset[] = [];
   const warnings: string[] = [];
 
-  for (let i = 0; i < Math.min(bank.presets.length, NUM_PRESETS); i++) {
+  for (let i = 0; i < Math.min(bank.presets.length, MAX_MODELS); i++) {
     const entry = bank.presets[i];
+    presets.push({ ...emptyModel(), name: entry.name });
     if (!entry.hasNam) continue;
-    const warn = (what: string, why: string) => warnings.push(`Preset ${i + 1} (${entry.name || 'unnamed'}): ${what} ${why}`);
+    const warn = (what: string, why: string) => warnings.push(`Modello ${i + 1} (${entry.name || 'senza nome'}): ${what} ${why}`);
 
     let nam: NamBlock | null = null;
-    if (!entry.namModelId) warn('block 1', 'is not linked to a TONE3000 model.');
+    if (!entry.namModelId) warn('blocco 1', 'non è collegato a un modello TONE3000 o a un file.');
     else {
       try {
         nam = { ...(await resolveBlock(client, entry.namModelId, 'nam')), namJson: null };
       } catch (err) {
-        warn('block 1', `could not be loaded from TONE3000 (${(err as Error).message}).`);
+        warn('blocco 1', `non si è potuto caricare (${(err as Error).message}).`);
       }
     }
 
     let nam2: NamBlock | null = null;
     let ir: Block | null = null;
     if (entry.block2 !== 'none') {
-      if (!entry.block2ModelId) warn('block 2', 'is not linked to a TONE3000 model.');
+      if (!entry.block2ModelId) warn('blocco 2', 'non è collegato a un modello TONE3000 o a un file.');
       else {
         try {
           const block = await resolveBlock(client, entry.block2ModelId, entry.block2);
           if (entry.block2 === 'nam') nam2 = { ...block, namJson: null };
           else ir = block;
         } catch (err) {
-          warn('block 2', `could not be loaded from TONE3000 (${(err as Error).message}).`);
+          warn('blocco 2', `non si è potuto caricare (${(err as Error).message}).`);
         }
       }
     }
 
     // Block 2 without block 1 is not a valid chain.
-    if (nam) presets[i] = { nam, nam2, ir };
+    if (nam) presets[i] = { nam, nam2, ir, name: entry.name };
   }
 
-  return { presets, selected: Math.min(bank.current, NUM_PRESETS - 1), warnings };
+  return { presets, selected: Math.min(bank.current, Math.max(0, presets.length - 1)), warnings };
 }

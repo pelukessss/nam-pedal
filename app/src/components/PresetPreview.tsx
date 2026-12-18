@@ -7,7 +7,7 @@ import { Chain, IrNode, NamEngine } from 'neural-amp-modeler-wasm';
 import type { Stage } from 'neural-amp-modeler-wasm';
 import { inputs } from 'neural-amp-modeler-wasm/library';
 import type { Preset } from '../lib/flash';
-import { t3kClient } from '../client';
+import { fetchModelFile } from '../lib/files';
 import { Spinner } from './Spinner';
 
 // The pedal converts the smallest submodel (`convertNamToNamb` slim factor 0),
@@ -48,10 +48,8 @@ async function buildRig(preset: Preset): Promise<Rig> {
       stages.push(node);
     }
     if (preset.ir) {
-      const res = await t3kClient.fetchFile(preset.ir.model.model_url);
-      if (!res.ok) throw new Error(`IR download failed: ${res.status}`);
       const cab = new IrNode(context);
-      cab.load(await context.decodeAudioData(await res.arrayBuffer()));
+      cab.load(await context.decodeAudioData(await fetchModelFile(preset.ir.model.model_url)));
       stages.push(cab);
     }
   } catch (e) {
@@ -153,11 +151,11 @@ export function PresetPreview({ index, preset, checking, input, onInput }: Props
 
   const status = isPending
     ? checking
-      ? 'Checking models…'
-      : 'A block failed validation; swap it to preview.'
+      ? 'Verifica dei modelli…'
+      : 'Un blocco non ha superato la verifica: sostituiscilo per ascoltare.'
     : error
-      ? `Preview failed: ${error}`
-      : 'Plays the whole chain';
+      ? `Anteprima non riuscita: ${error}`
+      : 'Suona tutta la catena';
 
   return (
     <div className="preview">
@@ -166,16 +164,16 @@ export function PresetPreview({ index, preset, checking, input, onInput }: Props
         className="preview-play"
         onClick={toggle}
         disabled={isPending || state === 'loading'}
-        aria-label={state === 'playing' ? `Pause preset ${index + 1}` : `Play preset ${index + 1}`}
+        aria-label={state === 'playing' ? `Pausa modello ${index + 1}` : `Ascolta modello ${index + 1}`}
       >
         {state === 'loading' ? <Spinner /> : state === 'playing' ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
       </button>
       <div className="preview-text">
-        <span className="label">Preview preset {index + 1}</span>
+        <span className="label">Anteprima modello {index + 1}</span>
         <span className="preview-chain">{status}</span>
       </div>
       <label className="preview-input">
-        <span className="label">Input</span>
+        <span className="label">Ingresso</span>
         <select value={inputUrl} onChange={(e) => selectInput(e.target.value)}>
           {inputs.map((i) => (
             <option key={i.url} value={i.url}>{i.name}</option>

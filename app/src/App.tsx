@@ -5,12 +5,15 @@ import { startOAuthRedirect, consumeOAuthCallback, hasOAuthCallback } from './to
 import type { OAuthOptions } from './tone3000-client';
 import { t3kClient } from './client';
 import type { Model, EmbeddedUser } from './types';
-import type { Preset, BlockKind, NamKind, Slot } from './lib/flash';
-import { analyzeNamFile, isPedalCompatible, emptyPresets, isNamFile, isIrFile, isNamKind } from './lib/flash';
+import type { Preset, BlockKind, NamKind, Slot, Block } from './lib/flash';
+import { analyzeNamFile, isPedalCompatible, emptyModel, entryKey, isNamFile, isIrFile, isNamKind, MAX_MODELS } from './lib/flash';
 import { PEDAL_WEIGHT_COUNT } from './lib/namb';
-import { readBankDirectory } from './lib/serial';
+import { readBankDirectory, readPedalPresets, writePedalPresets } from './lib/serial';
 import { resolvePedalBank } from './lib/sync';
-import { loadPresets, savePresets } from './lib/store';
+import { loadState, saveState, normalizeModels, normalizePedal, stripModel } from './lib/store';
+import type { PedalPresets as PedalData } from './lib/presets';
+import { defaultPedalPresets } from './lib/presets';
+import { addLocalFile, fetchModelFile, fromBase64, getLocalFile, isLocalId, putLocalFile, toBase64 } from './lib/files';
 import { loadFirmwareManifest } from './lib/firmware';
 import type { FirmwareManifest } from './lib/firmware';
 import { Header } from './components/Header';
@@ -18,7 +21,8 @@ import { Splash } from './components/Splash';
 import { Chain } from './components/Chain';
 import { BlockDetail } from './components/BlockDetail';
 import { PresetPreview, previewKey, hasBlocks } from './components/PresetPreview';
-import { Pedal } from './components/Pedal';
+import { Library } from './components/Library';
+import { PedalPresets, resolveModel } from './components/PedalPresets';
 import { FlashDialog } from './components/FlashDialog';
 import { FirmwareDialog } from './components/FirmwareDialog';
 import { Spinner } from './components/Spinner';
@@ -38,16 +42,22 @@ const SELECT_OPTIONS: Record<Slot, OAuthOptions> = {
   2: { prompt: 'select_tone', architecture: 2, gears: 'amp_amp-cab_pedal_outboard_cab_experimental', menubar: true, preview: true },
 };
 
-// The last session's presets come back from localStorage (without the parsed
-// .nam, which is re-downloaded once signed in).
-const restored = loadPresets();
+// The last session's library and presets come back from localStorage (without
+// the parsed .nam, which is fetched again on entering).
+const restored = loadState();
+
+const presetLabel = (i: number, ch: number) => `P${String(i + 1).padStart(2, '0')} CH ${ch}`;
 
 export default function App() {
   const [user, setUser] = useState<EmbeddedUser | null>(null);
   // Coming back from the tone browser (already signed in): skip the splash.
   const [entered, setEntered] = useState(() => returning && t3kClient.isConnected());
-  const [presets, setPresets] = useState<Preset[]>(() => restored?.presets ?? emptyPresets());
+  // The model library (bank entries); called presets in the original app's code.
+  const [presets, setPresets] = useState<Preset[]>(() => restored?.models ?? []);
   const [selected, setSelected] = useState(restored?.selected ?? 0);
+  const [pedal, setPedal] = useState<PedalData>(() => restored?.pedal ?? defaultPedalPresets());
+  const [libraryOnPedal, setLibraryOnPedal] = useState(restored?.libraryOnPedal ?? false);
+  const [presetBusy, setPresetBusy] = useState<'read' | 'write' | null>(null);
   const [previewInput, setPreviewInput] = useState<string | null>(restored?.previewInput ?? null);
   const [block, setBlock] = useState<BlockKind>('nam');
   const [loading, setLoading] = useState(false);
@@ -64,24 +74,34 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Any change to the library means the pedal no longer has it.
+  const changeLibrary = (fn: (prev: Preset[]) => Preset[]) => {
+    setPresets(fn);
+    setLibraryOnPedal(false);
+  };
   const updatePreset = (i: number, fn: (p: Preset) => Preset) =>
-    setPresets((prev) => prev.map((p, j) => (j === i ? fn(p) : p)));
+    changeLibrary((prev) => prev.map((p, j) => (j === i ? fn(p) : p)));
 
   // Remember the session for next time.
-  useEffect(() => savePresets(presets, selected, previewInput), [presets, selected, previewInput]);
+  useEffect(
+    () => saveState({ models: presets, selected, pedal, libraryOnPedal, previewInput }),
+    [presets, selected, pedal, libraryOnPedal, previewInput],
+  );
 
   // Download and validate a .nam; store the parsed JSON on the block or report why not.
   const checkNam = async (i: number, kind: NamKind, model: Model) => {
     setCheckCount((c) => c + 1);
     setError(null);
     try {
-      const res = await t3kClient.fetchFile(model.model_url);
-      if (!res.ok) throw new Error(`Download failed: ${res.status}`);
-      const { namJson, numWeights, architecture } = analyzeNamFile(await res.text());
+      const text = new TextDecoder().decode(await fetchModelFile(model.model_url));
+      const { namJson, numWeights, architecture } = analyzeNamFile(text);
       if (!isPedalCompatible(numWeights)) {
-        throw new Error(`${architecture} model with ${numWeights} weights. The pedal runs A2-Lite models only (${PEDAL_WEIGHT_COUNT} weights).`);
+        throw new Error(`modello ${architecture} con ${numWeights} pesi. Il pedale usa solo modelli A2-Lite (${PEDAL_WEIGHT_COUNT} pesi).`);
       }
-      updatePreset(i, (p) => (p[kind]?.model.id === model.id ? { ...p, [kind]: { ...p[kind]!, namJson } } : p));
+      // Parsing a file doesn't change the library: setPresets, not updatePreset.
+      setPresets((prev) =>
+        prev.map((p, j) => (j === i && p[kind]?.model.id === model.id ? { ...p, [kind]: { ...p[kind]!, namJson } } : p)),
+      );
     } catch (err) {
       setError(`${model.name}: ${(err as Error).message}`);
     } finally {
@@ -99,7 +119,7 @@ export default function App() {
     });
   };
 
-  // Read the bank directory off the plugged-in pedal and rebuild the presets from it.
+  // Read the library (bank directory) and the presets off the plugged-in pedal.
   const syncFromPedal = async () => {
     setError(null);
     setNotice(null);
@@ -110,12 +130,146 @@ export default function App() {
       setPresets(synced);
       setSelected(current);
       setBlock('nam');
+      setLibraryOnPedal(true);
       checkPending(synced);
-      if (warnings.length) setNotice(`Synced from pedal. ${warnings.join(' ')}`);
+      try {
+        setPedal(await readPedalPresets());
+      } catch (err) {
+        warnings.push(`Preset non letti: ${(err as Error).message}`);
+      }
+      setNotice(warnings.length ? `Letto dal pedale. ${warnings.join(' ')}` : 'Libreria e preset letti dal pedale.');
     } catch (err) {
-      if ((err as DOMException)?.name !== 'NotFoundError') setError(`Sync failed: ${(err as Error).message}`);
+      if ((err as DOMException)?.name !== 'NotFoundError') setError(`Lettura non riuscita: ${(err as Error).message}`);
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const readPresets = async () => {
+    setError(null);
+    setPresetBusy('read');
+    try {
+      setPedal(await readPedalPresets());
+      setNotice('Preset letti dal pedale.');
+    } catch (err) {
+      if ((err as DOMException)?.name !== 'NotFoundError') setError(`Lettura dei preset non riuscita: ${(err as Error).message}`);
+    } finally {
+      setPresetBusy(null);
+    }
+  };
+
+  const writePresets = async () => {
+    if (
+      pedal.firmware === null &&
+      !window.confirm('Questi preset non sono stati letti dal pedale: scriverli sostituisce tutti gli 8 preset del pedale. Continuare?')
+    ) {
+      return;
+    }
+    setError(null);
+    setPresetBusy('write');
+    try {
+      // Indexes from the library as it is on the pedal; the keys let the
+      // firmware find the models again after a reorder.
+      const data: PedalData = {
+        ...pedal,
+        presets: pedal.presets.map((p) => ({
+          ...p,
+          m1: resolveModel(p.k1, p.m1, presets),
+          m2: resolveModel(p.k2, p.m2, presets),
+          k1: entryKey(presets[resolveModel(p.k1, p.m1, presets)]),
+          k2: entryKey(presets[resolveModel(p.k2, p.m2, presets)]),
+        })),
+      };
+      await writePedalPresets(data);
+      setPedal({ ...data, firmware: data.firmware ?? '' });
+      setNotice('Preset scritti sul pedale.');
+    } catch (err) {
+      if ((err as DOMException)?.name !== 'NotFoundError') setError(`Scrittura dei preset non riuscita: ${(err as Error).message}`);
+    } finally {
+      setPresetBusy(null);
+    }
+  };
+
+  // Backup: library, presets and settings, with the files picked from the computer.
+  const exportBackup = async () => {
+    const ids = new Set<number>();
+    for (const p of presets) for (const b of [p.nam, p.nam2, p.ir]) if (b && isLocalId(b.model.id)) ids.add(b.model.id);
+    const files = [];
+    for (const id of ids) {
+      const f = await getLocalFile(id);
+      if (f) files.push({ id, name: f.name, data: toBase64(f.bytes) });
+    }
+    const backup = { app: 'nam-pedal', version: 1, date: new Date().toISOString(), models: presets.map(stripModel), pedal, files };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 1)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nam-pedal-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importBackup = async (file: File) => {
+    setError(null);
+    try {
+      const backup = JSON.parse(await file.text());
+      if (backup?.app !== 'nam-pedal') throw new Error('non è un backup di questa app.');
+      for (const f of Array.isArray(backup.files) ? backup.files : []) {
+        if (Number.isInteger(f?.id) && typeof f?.data === 'string') await putLocalFile({ id: f.id, name: String(f.name ?? ''), bytes: fromBase64(f.data) });
+      }
+      const models = normalizeModels(backup.models);
+      setPresets(models);
+      setSelected(0);
+      setPedal(normalizePedal(backup.pedal));
+      setLibraryOnPedal(false);
+      checkPending(models);
+      setNotice('Backup caricato. Scrivi la libreria e poi i preset per portarli sul pedale.');
+    } catch (err) {
+      setError(`Backup non valido: ${(err as Error).message}`);
+    }
+  };
+
+  // Library edits.
+  const addModel = () => {
+    if (presets.length >= MAX_MODELS) return;
+    changeLibrary((prev) => [...prev, emptyModel()]);
+    setSelected(presets.length);
+    setBlock('nam');
+  };
+  const moveModel = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= presets.length) return;
+    changeLibrary((prev) => prev.map((p, k) => (k === i ? prev[j] : k === j ? prev[i] : p)));
+    if (selected === i) setSelected(j);
+    else if (selected === j) setSelected(i);
+  };
+  const removeModel = (i: number) => {
+    changeLibrary((prev) => prev.filter((_, k) => k !== i));
+    setSelected((s) => Math.max(0, s > i ? s - 1 : Math.min(s, presets.length - 2)));
+  };
+
+  // A tone or file landing in a chain slot; a model already in the library is flagged.
+  const placeBlock = (i: number, blk: Block, kind: BlockKind) => {
+    updatePreset(i, (p) =>
+      isNamKind(kind)
+        ? { ...p, ir: kind === 'nam2' ? null : p.ir, [kind]: { ...blk, namJson: null } }
+        : { ...p, nam2: null, ir: blk },
+    );
+    setBlock(kind);
+  };
+
+  const addFile = async (slot: Slot, file: File) => {
+    setError(null);
+    const i = selected;
+    try {
+      const isIr = /\.wav$/i.test(file.name);
+      if (isIr && slot === 1) throw new Error('il blocco 1 accetta solo un file .nam.');
+      if (!isIr && !/\.nam$/i.test(file.name)) throw new Error('servono file .nam o .wav.');
+      const blk = await addLocalFile(file);
+      const kind: BlockKind = isIr ? 'ir' : slot === 1 ? 'nam' : 'nam2';
+      placeBlock(i, blk, kind);
+      if (isNamKind(kind)) await checkNam(i, kind, blk.model);
+    } catch (err) {
+      setError(`${file.name}: ${(err as Error).message}`);
     }
   };
 
@@ -151,7 +305,7 @@ export default function App() {
       if (!live || !result) return;
       setBrowsing(false);
       if (!result.ok) {
-        if (result.error !== 'canceled') setError('Sign in failed. Try again.');
+        if (result.error !== 'canceled') setError('Accesso non riuscito. Riprova.');
         return;
       }
       t3kClient.setTokens(result.tokens);
@@ -173,19 +327,17 @@ export default function App() {
         const irs = slot === 2 ? list.data.filter(isIrFile) : [];
         const kind: BlockKind = nams.length ? (slot === 1 ? 'nam' : 'nam2') : 'ir';
         const models = kind === 'ir' ? irs : nams;
-        if (models.length === 0) throw new Error(slot === 1 ? 'No A2 models in this tone.' : 'No A2 models or IR files in this tone.');
+        if (models.length === 0) throw new Error(slot === 1 ? 'Questo tono non ha modelli A2.' : 'Questo tono non ha modelli A2 né file IR.');
+        if (i >= presets.length) throw new Error('Il modello scelto non è più nella libreria.');
         const blk = { tone, models, model: models[0] };
+        // Slot 2 holds one block: a new NAM replaces any IR, and vice versa.
+        placeBlock(i, blk, kind);
         if (isNamKind(kind)) {
-          // Slot 2 holds one block: a new NAM replaces any IR, and vice versa.
-          updatePreset(i, (p) => ({ ...p, ir: kind === 'nam2' ? null : p.ir, [kind]: { ...blk, namJson: null } }));
           setLoading(false);
           await checkNam(i, kind, models[0]);
-        } else {
-          updatePreset(i, (p) => ({ ...p, nam2: null, ir: blk }));
         }
-        setBlock(kind);
       } catch (err) {
-        setError((err as Error).message || 'Could not load the tone. Try again.');
+        setError((err as Error).message || 'Non è stato possibile caricare il tono. Riprova.');
       } finally {
         setLoading(false);
       }
@@ -212,10 +364,21 @@ export default function App() {
   const select = (slot: Slot) => open(SELECT_OPTIONS[slot], { preset: selected, slot });
   const remove = (kind: BlockKind) => updatePreset(selected, (p) => ({ ...p, [kind]: null }));
 
-  const preset = presets[selected];
+  const preset: Preset = presets[selected] ?? emptyModel();
+  const hasModel = selected < presets.length;
   // Show the chosen block, else fall back to whatever is assigned (block 1 first).
   const detailKind: BlockKind = (preset[block] ? block : KINDS.find((k) => preset[k])) ?? 'nam';
   const detail = preset[detailKind];
+
+  // Which presets use each library entry.
+  const usedBy = presets.map(() => [] as string[]);
+  pedal.presets.forEach((p, i) => {
+    const a = resolveModel(p.k1, p.m1, presets);
+    const b = resolveModel(p.k2, p.m2, presets);
+    if (a >= 0) usedBy[a].push(presetLabel(i, 1));
+    if (b >= 0) usedBy[b].push(presetLabel(i, 2));
+  });
+  const duplicate = hasModel && entryKey(preset) !== 0 && presets.some((p, j) => j !== selected && entryKey(p) === entryKey(preset));
 
   return (
     <>
@@ -224,7 +387,7 @@ export default function App() {
       {error && (
         <div className="banner banner-error banner-top">
           <span>{error}</span>
-          <button className="btn-icon plain" onClick={() => setError(null)} aria-label="Dismiss">
+          <button className="btn-icon plain" onClick={() => setError(null)} aria-label="Chiudi">
             <X size={14} />
           </button>
         </div>
@@ -232,58 +395,109 @@ export default function App() {
       {notice && (
         <div className="banner banner-top">
           <span>{notice}</span>
-          <button className="btn-icon plain" onClick={() => setNotice(null)} aria-label="Dismiss">
+          <button className="btn-icon plain" onClick={() => setNotice(null)} aria-label="Chiudi">
             <X size={14} />
           </button>
         </div>
       )}
 
-      {!entered && <Splash signedIn={signedIn} busy={browsing} onContinue={enter} />}
+      {!entered && <Splash signedIn={signedIn} busy={browsing} onContinue={enter} onLocal={() => setEntered(true)} />}
 
       {entered && (
         <main className="main">
           <section className="card">
-            <div className="section-title">
-              <span className="label">Preset {selected + 1}</span>
-              {(loading || browsing) && <Spinner />}
-            </div>
-            <Chain
-              preset={preset}
-              active={detailKind}
-              checking={checking}
-              onOpen={setBlock}
-              onSwap={select}
-              onRemove={remove}
-            />
-            {hasBlocks(preset) && (
-              <PresetPreview
-                key={previewKey(preset, selected)}
-                index={selected}
-                preset={preset}
-                checking={checking}
-                input={previewInput}
-                onInput={setPreviewInput}
-              />
+            {hasModel ? (
+              <>
+                <div className="section-title">
+                  <span className="label">Modello {selected + 1}</span>
+                  {(loading || browsing) && <Spinner />}
+                </div>
+                <label className="param name-field">
+                  <span className="label">Nome sul pedale (pagina Canali)</span>
+                  <input
+                    className="input"
+                    value={preset.name ?? ''}
+                    maxLength={31}
+                    placeholder={preset.nam?.model.name ?? 'Nome del modello'}
+                    onChange={(e) => updatePreset(selected, (p) => ({ ...p, name: e.target.value.replace(/[^\x20-\x7e]/g, '') }))}
+                  />
+                </label>
+                <Chain
+                  preset={preset}
+                  active={detailKind}
+                  checking={checking}
+                  onOpen={setBlock}
+                  onSwap={select}
+                  onRemove={remove}
+                />
+                <div className="file-row">
+                  <span className="muted small">Dal computer:</span>
+                  <label className="btn btn-small">
+                    Blocco 1 (.nam)
+                    <input type="file" accept=".nam" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) addFile(1, f); e.target.value = ''; }} />
+                  </label>
+                  <label className="btn btn-small">
+                    Blocco 2 (.nam o .wav)
+                    <input type="file" accept=".nam,.wav" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) addFile(2, f); e.target.value = ''; }} />
+                  </label>
+                </div>
+                {duplicate && <p className="warn small">Questa catena è già nella libreria: i preset troverebbero solo la prima.</p>}
+                {hasBlocks(preset) && (
+                  <PresetPreview
+                    key={previewKey(preset, selected)}
+                    index={selected}
+                    preset={preset}
+                    checking={checking}
+                    input={previewInput}
+                    onInput={setPreviewInput}
+                  />
+                )}
+                {detail && <BlockDetail kind={detailKind} block={detail} checking={checking} onModel={setModel} />}
+              </>
+            ) : (
+              <div className="empty">
+                <span className="label">Libreria vuota</span>
+                <p className="muted">
+                  Aggiungi un modello: una cattura NAM A2-Lite, da sola o seguita da una seconda cattura o da un IR di cassa.
+                  Oppure leggi la libreria dal pedale collegato.
+                </p>
+                <button className="btn btn-primary" onClick={addModel}>Aggiungi modello</button>
+              </div>
             )}
-            {detail && <BlockDetail kind={detailKind} block={detail} checking={checking} onModel={setModel} />}
           </section>
-          <Pedal
-            presets={presets}
+          <Library
+            models={presets}
             selected={selected}
-            syncing={syncing}
+            usedBy={usedBy}
+            onPedal={libraryOnPedal}
+            reading={syncing}
             firmwareVersion={firmware?.version ?? null}
             onSelect={(i) => {
               setSelected(i);
               setBlock('nam');
             }}
+            onAdd={addModel}
+            onMove={moveModel}
+            onRemove={removeModel}
             onFlash={() => setFlashOpen(true)}
-            onSync={syncFromPedal}
+            onRead={syncFromPedal}
             onFirmware={() => setFirmwareOpen(true)}
+          />
+          <PedalPresets
+            data={pedal}
+            models={presets}
+            busy={presetBusy}
+            libraryOnPedal={libraryOnPedal}
+            onChange={setPedal}
+            onRead={readPresets}
+            onWrite={writePresets}
+            onExport={exportBackup}
+            onImport={importBackup}
           />
         </main>
       )}
 
-      {flashOpen && <FlashDialog presets={presets} onClose={() => setFlashOpen(false)} />}
+      {flashOpen && <FlashDialog presets={presets} onClose={() => setFlashOpen(false)} onDone={() => setLibraryOnPedal(true)} />}
       {firmwareOpen && firmware && <FirmwareDialog manifest={firmware} onClose={() => setFirmwareOpen(false)} />}
     </>
   );

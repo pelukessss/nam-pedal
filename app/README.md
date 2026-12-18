@@ -1,3 +1,31 @@
+# Pedale NAM: libreria e preset (companion app)
+
+Adattamento dell'app TONE3000 al pedale NAM di questo fork. Il banco TONE3000 nella flash del pedale
+diventa la **libreria dei modelli** (fino a 16 catene: NAM, NAM → NAM o NAM → IR), che i preset del pedale
+scelgono come CH 1 e CH 2. Gli **8 preset** e le impostazioni globali stanno in un'altra zona della flash e
+passano dalla seriale USB (firmware 0.6 o successivo).
+
+- **Libreria.** Aggiungi, rinomina, riordina e togli i modelli; ogni blocco viene da TONE3000 o da un file
+  `.nam` / `.wav` del computer (tenuto nel browser, IndexedDB). **Scrivi libreria sul pedale** usa lo stesso
+  DFU dell'app originale. I preset ritrovano i loro modelli per chiave (i due id del modello, TONE3000 o
+  locali), quindi riordinare la libreria non li sposta.
+- **Leggi dal pedale.** Comando `'B'` per la libreria e `'P'` per preset e impostazioni globali.
+- **Preset del pedale.** Nome, colore, modello CH 1 e CH 2, gain, volume, EQ, gate, ingresso e impostazioni
+  globali; **Scrivi preset sul pedale** manda righe `#BEGIN` / `#G` / `#P` / `#END` (formato in
+  `preset_io.h` e `src/lib/presets.ts`), che il pedale applica come un Salva.
+- **Backup** su file JSON (libreria, preset, impostazioni e file locali) e **mappa MIDI** per la Helix.
+- **Install firmware** scarica le release di questo repository, non quelle TONE3000.
+
+Pubblicazione: GitHub Pages del repository (`/nam-pedal/app/`), con il segreto `T3K_PUBLISHABLE_KEY`
+nell'ambiente "Pages" (chiave `t3k_pub_…` con `https://pelukessss.github.io/nam-pedal/app` registrato come
+redirect URI). In locale: `npm run dev` con la chiave in `.env` e `http://localhost:3001` registrato. Senza
+account TONE3000 si possono usare solo file dal computer.
+
+Prova del formato seriale contro il parser del firmware: vedi `tools/preset_io_cli.cpp` e
+`scripts/verify-presets.ts`.
+
+Il resto di questo README descrive l'app TONE3000 originale.
+
 # TONE3000 DIY Pedal Loader
 
 Companion web app for the TONE3000 × Daisy DIY Pedal (T3K Pedal). It loads NAM

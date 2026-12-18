@@ -34,12 +34,18 @@ struct Record
     uint8_t  current; // last preset used, 0-based
     uint8_t  reserved[3];
     Preset   presets[kNumPresets];
+    // Which model each preset's CH 1 and CH 2 use, as the bank entry's key
+    // (ModelKey in preset_io.h: its TONE3000 or local file ids), so the
+    // presets find their models again when the companion app reorders the
+    // bank. 0 = unknown: the index in Preset::model stands. Version 2.
+    uint32_t model_key[kNumPresets][2];
     uint32_t crc; // CRC-32 of everything before it
 };
 static_assert(sizeof(Record) <= kSlotSize, "Record must fit a slot");
 
 // Scans the log. Returns true and fills out with the newest valid record;
 // false when there is none (first boot, or after an erase), leaving out alone.
+// A version 1 record (before the model keys) is read with its keys at 0.
 bool Load(Record& out);
 
 // Writes rec (seq and crc are filled in) to the next slot. The caller must
