@@ -26,6 +26,7 @@ import { PedalPresets, resolveModel } from './components/PedalPresets';
 import { FlashDialog } from './components/FlashDialog';
 import { FirmwareDialog } from './components/FirmwareDialog';
 import { Spinner } from './components/Spinner';
+import { IconPicker } from './components/IconPicker';
 
 // This load may be TONE3000 redirecting back from login or the tone browser.
 // Consume it once at module load (StrictMode runs effects twice).
@@ -126,7 +127,11 @@ export default function App() {
     setSyncing(true);
     try {
       const bank = await readBankDirectory();
-      const { presets: synced, selected: current, warnings } = await resolvePedalBank(bank, t3kClient);
+      const { presets: resolved, selected: current, warnings } = await resolvePedalBank(bank, t3kClient);
+      // The bank directory carries no pictures: keep the ones chosen here
+      // for the same chains.
+      const images = new Map(presets.filter((p) => p.image !== undefined).map((p) => [entryKey(p), p.image]));
+      const synced = resolved.map((p) => (images.has(entryKey(p)) ? { ...p, image: images.get(entryKey(p)) } : p));
       setPresets(synced);
       setSelected(current);
       setBlock('nam');
@@ -422,6 +427,11 @@ export default function App() {
                     onChange={(e) => updatePreset(selected, (p) => ({ ...p, name: e.target.value.replace(/[^\x20-\x7e]/g, '') }))}
                   />
                 </label>
+                <IconPicker
+                  preset={preset}
+                  onChange={(image) => updatePreset(selected, (p) => ({ ...p, image }))}
+                  onError={(msg) => setError(msg)}
+                />
                 <Chain
                   preset={preset}
                   active={detailKind}

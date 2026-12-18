@@ -17,6 +17,12 @@
 > gli 8 preset via USB: comandi seriali `'P'` e righe `#BEGIN`/`#G`/`#P`/`#END` (`preset_io.*`, prova al computer
 > in `tools/preset_io_test.cpp`). I preset salvano la chiave dei modelli (registro in flash versione 2, che legge
 > anche la versione 1), così riordinare la libreria non li sposta. Vedi [`app/README.md`](app/README.md).
+>
+> **Immagini dei modelli (firmware 0.7).** Il banco può portare una foto 64×64 RGB565 per modello: tabella
+> indicata dalle parole 3-4 dell'intestazione ("ICN1" e offset), il banco resta alla versione 2 e i firmware
+> precedenti la ignorano. All'avvio il firmware copia le foto in SDRAM (128 KB per 16 modelli) e le disegna in
+> PLAY a sinistra del nome, grigie in bypass. Le scrive l'app, oppure `pack_models.py` con
+> `NOME:modello.nam#foto.jpg` (serve Pillow).
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs
 [Neural Amp Modeler A2](https://www.tone3000.com/blog/introducing-neural-amp-modeler-nam-architecture-2-a2)

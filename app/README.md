@@ -9,6 +9,13 @@ passano dalla seriale USB (firmware 0.6 o successivo).
   `.nam` / `.wav` del computer (tenuto nel browser, IndexedDB). **Scrivi libreria sul pedale** usa lo stesso
   DFU dell'app originale. I preset ritrovano i loro modelli per chiave (i due id del modello, TONE3000 o
   locali), quindi riordinare la libreria non li sposta.
+- **Immagine sul pedale.** Ogni modello può avere una foto 64×64 che il pedale mostra in PLAY a sinistra del
+  nome (firmware 0.7 o successivo): di base la prima foto del tono TONE3000, oppure una delle 13 icone dell'app
+  (7 stili d'ampli classici richiamati da tolex, tela e pannello, senza marchi; cassa 4×12; overdrive, distorsore,
+  fuzz, boost; preamp rack: `src/lib/builtinIcons.ts`), oppure un file
+  immagine del computer, oppure nessuna. Il browser la ritaglia al quadrato, la riduce e la scrive nel banco in RGB565
+  (`src/lib/icon.ts`); la lettura dal pedale non la riporta indietro, ma l'app tiene quelle scelte per le stesse
+  catene.
 - **Leggi dal pedale.** Comando `'B'` per la libreria e `'P'` per preset e impostazioni globali.
 - **Preset del pedale.** Nome, colore, modello CH 1 e CH 2, gain, volume, EQ, gate, ingresso e impostazioni
   globali; **Scrivi preset sul pedale** manda righe `#BEGIN` / `#G` / `#P` / `#END` (formato in

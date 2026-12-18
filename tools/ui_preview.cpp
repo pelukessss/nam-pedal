@@ -1,6 +1,7 @@
 // Renders the pedal's screens on a PC, to check layout and gestures without
 // the hardware. Writes one PPM per scenario (320x240, 2x scaled) into the
-// output folder given as the only argument.
+// output folder given as the only argument. Model 1 has a stand-in picture,
+// so the PLAY shots of P01 show it and the others show the text alone.
 //
 //   g++ -std=c++17 -I. -IlibDaisy/src tools/ui_preview.cpp ui.cpp canvas.cpp
 //       fonts.cpp -o /tmp/ui_preview
@@ -20,6 +21,30 @@ static const char* Model(int i)
                                         "Plexi spinto", "High gain moderno"};
     return names[i % 4];
 }
+
+// Stand-in for a model picture: a small amp head on a light backdrop.
+static uint16_t icon[Ui::kIconSize * Ui::kIconSize];
+static void MakeIcon()
+{
+    const int n = Ui::kIconSize;
+    for(int y = 0; y < n; y++)
+        for(int x = 0; x < n; x++)
+        {
+            uint16_t c = Rgb(215 - y, 210 - y, 200 - y);             // backdrop
+            if(x >= 5 && x < 59 && y >= 16 && y < 52) c = Hex(0x1c1a19);   // tolex
+            if(x >= 8 && x < 56 && y >= 19 && y < 37)                   // grille
+                c = (x % 2) ? Hex(0xc4aa78) : Hex(0xaa9164);
+            if(x >= 8 && x < 56 && y >= 39 && y < 49) c = Hex(0xcdb46e);   // panel
+            for(int k = 0; k < 7; k++)                                   // knobs
+            {
+                const int dx = x - (13 + k * 6), dy = y - 44;
+                if(dx * dx + dy * dy <= 4) c = Hex(0xebe1c8);
+            }
+            if(x >= 24 && x < 40 && y >= 11 && y < 16) c = Hex(0x282624);  // handle
+            icon[y * n + x] = c;
+        }
+}
+static const uint16_t* Icon(int i) { return i == 0 ? icon : nullptr; }
 
 static void Save(const Canvas& c, const std::string& path)
 {
@@ -43,7 +68,9 @@ int main(int argc, char** argv)
     Ui                ui;
     uint32_t          now = 1000;
     ui.Init(4, Model, now);
-    ui.SetSystemInfo("0.5", 0);
+    ui.SetSystemInfo("0.7", 0);
+    MakeIcon();
+    ui.SetModelIcons(Icon); // only "Clean americano" (model 1) has a picture
     Meters m;
     m.in  = 0.62f;
     m.out = 0.88f;
