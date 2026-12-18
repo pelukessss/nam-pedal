@@ -909,35 +909,43 @@ void Ui::RenderPlay(Canvas& c, const Meters& m) const
 
     // Centre, between the top row and the meters: name, model, scroll line.
     snprintf(buf, sizeof(buf), "%s%s", p.name, modified_ ? " *" : "");
-    const Font& nf    = NameFont(buf, kInnerW, kDisplay30);
+    // With a model picture: picture on the left, text left-aligned beside it.
+    const uint16_t* icon = model_icon_ ? model_icon_(p.model[channel_]) : nullptr;
+    const int       tx   = icon ? kPad + kIconSize + 12 : kPad;
+    const int       tw   = icon ? kInnerW - kIconSize - 12 : kInnerW;
+    const Align     ta   = icon ? Align::LEFT : Align::CENTER;
+    const Font& nf    = NameFont(buf, tw, kDisplay30);
     const int   blk_h = nf.height + 4 + kSans13.height + 4 + kSans11.height;
     const int   top   = kTop + row_h + 6;
     const int   y0    = top + ((in_y - 6 - top) - blk_h) / 2;
-    c.TextIn(kPad, y0, kInnerW, buf, nf, nc, Align::CENTER);
+    if(icon)
+        c.Image(kPad, top + ((in_y - 6 - top) - kIconSize) / 2, kIconSize, kIconSize, icon, 8,
+                !active_);
+    c.TextIn(tx, y0, tw, buf, nf, nc, ta);
     snprintf(buf, sizeof(buf), "%s%s", ModelName(p.model[channel_]), active_ ? "" : " " DOT " in bypass");
-    c.TextIn(kPad, y0 + nf.height + 4, kInnerW, buf, kSans13, kSub, Align::CENTER);
+    c.TextIn(tx, y0 + nf.height + 4, tw, buf, kSans13, kSub, ta);
     const int y_line = y0 + nf.height + 4 + kSans13.height + 4;
     if(browse_ >= 0)
     {
         char code[8];
         Code(code, browse_);
         snprintf(buf, sizeof(buf), "\x10 %s %s " DOT " premi E3 per caricare", code, presets_[browse_].name);
-        c.TextIn(kPad, y_line, kInnerW, buf, kSans11, kAmber, Align::CENTER);
+        c.TextIn(tx, y_line, tw, buf, kSans11, kAmber, ta);
     }
     else if(modified_)
-        c.TextIn(kPad, y_line, kInnerW, "Modificato " DOT " tieni premuto E1 per salvare", kSans11,
-                 kAmber, Align::CENTER);
+        c.TextIn(tx, y_line, tw, "Modificato " DOT " tieni premuto E1 per salvare", kSans11, kAmber,
+                 ta);
 
     // Meters: OUT shows the input in bypass.
     MeterRow(c, in_y, 5, "IN", m.in);
     MeterRow(c, out_y, 5, "OUT", active_ ? m.out : m.in);
 
     // Three tiles, one per encoder.
-    const int tw = (kInnerW - 12) / 3;
+    const int tile_w = (kInnerW - 12) / 3;
     for(int i = 0; i < 3; i++)
     {
-        const int x = kPad + i * (tw + 6);
-        c.FillRoundRect(x, tile_y, tw, tile_h, 6, kTile);
+        const int x = kPad + i * (tile_w + 6);
+        c.FillRoundRect(x, tile_y, tile_w, tile_h, 6, kTile);
         const char* label;
         char        tag[16];
         char        val[24];
@@ -971,9 +979,9 @@ void Ui::RenderPlay(Canvas& c, const Meters& m) const
         y += kSans9B.height;
         c.Text(x + 7, y, label, kSans11, kLabel);
         y += kSans11.height;
-        c.TextIn(x + 7, y, tw - 14, val, kMono16, kText);
+        c.TextIn(x + 7, y, tile_w - 14, val, kMono16, kText);
         y += kMono16.height + 3;
-        Bar(c, x + 7, y, tw - 14, frac, kGreen);
+        Bar(c, x + 7, y, tile_w - 14, frac, kGreen);
     }
 }
 

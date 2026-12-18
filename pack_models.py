@@ -23,6 +23,10 @@ Usage:
          Only channel 0 is used.  IR is truncated to MAX_IR_TAPS samples
          (4096 taps ≈ 85 ms @ 48 kHz).
 
+  A picture for the pedal's PLAY screen can follow the spec as `#image`
+  (e.g. "Plexi:plexi.nam:cab.wav#plexi.jpg"): it is cropped to a square,
+  scaled to 64x64 and stored as RGB565 (needs Pillow: pip install pillow).
+
   A file may carry its TONE3000 model id as `path@ID` (e.g. amp.nam@476289).
   The id is stored in the bank so the companion app's "Sync from pedal" can
   find the tone again; it is otherwise unused.
@@ -72,6 +76,8 @@ HEADER_SIZE  = 64          # bytes
 ENTRY_SIZE   = 64          # name(32) + nam offset/size + nam2 offset/size + ir offset/num_samples + 2 model ids
 NAMB_MAGIC   = 0x4E414D42  # "NAMB"
 MAX_IR_TAPS  = 4096        # must match kMaxIrLen in t3k_pedal.cpp
+ICON_MAGIC   = 0x314E4349  # "ICN1": header word 3, an icon table follows
+ICON_SIZE    = 64          # must match Ui::kIconSize in ui.h
 
 
 # ── WAV reader ────────────────────────────────────────────────────────────
@@ -326,15 +332,39 @@ def read_model(path, slim_factor=0.0):
     return data
 
 
+# ── Model pictures ────────────────────────────────────────────────────────
+
+def read_icon(path):
+    """Image file -> 64x64 RGB565 little-endian bytes (centre square crop)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        sys.exit('error: pictures need Pillow (pip install pillow)')
+    try:
+        im = Image.open(path).convert('RGB')
+    except OSError as e:
+        sys.exit(f'error: {path}: {e}')
+    side = min(im.size)
+    left, top = (im.width - side) // 2, (im.height - side) // 2
+    im = im.crop((left, top, left + side, top + side)).resize((ICON_SIZE, ICON_SIZE), Image.LANCZOS)
+    out = bytearray()
+    for r, g, b in (im.getpixel((x, y)) for y in range(ICON_SIZE) for x in range(ICON_SIZE)):
+        out += struct.pack('<H', ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3))
+    return bytes(out)
+
+
 # ── Bundle builder ────────────────────────────────────────────────────────
 
-def build_bank(presets):
+def build_bank(presets, icons=None):
     """Pack presets into a binary bank.
 
     presets: list of (name: str, namb: bytes, namb2: bytes | None, ir: bytes | None,
                       nam_model_id: int, block2_model_id: int)
              namb2 (second capture) and ir are mutually exclusive.  The model
              ids are TONE3000 ids for the app's "Sync from pedal" (0 = unknown).
+    icons:   optional list, one per preset, of 64x64 RGB565 bytes or None.
+             When any is given the header points (words 3-4) to a table of
+             icon offsets after the blobs.
     Returns: bytes
     """
     n = len(presets)
@@ -356,8 +386,23 @@ def build_bank(presets):
             cur += len(blob) + pad
         offsets.append(row)
 
-    # Header: magic(4) version(4) num_presets(4) + padding to 64 bytes.
-    hdr = struct.pack('<III', BANK_MAGIC, BANK_VERSION, n).ljust(HEADER_SIZE, b'\x00')
+    # Optional icon table (u32 offset per preset, 0 = none), then the icons.
+    icon_magic = icon_table = 0
+    if icons and any(icons):
+        icon_magic, icon_table = ICON_MAGIC, cur
+        cur += 4 * n
+        table, data = b'', b''
+        for icon in icons:
+            table += struct.pack('<I', cur if icon else 0)
+            if icon:
+                assert len(icon) == ICON_SIZE * ICON_SIZE * 2
+                data += icon
+                cur += len(icon)
+        blobs += table + data
+
+    # Header: magic(4) version(4) num_presets(4) icon_magic(4) icon_table(4)
+    # + padding to 64 bytes.
+    hdr = struct.pack('<IIIII', BANK_MAGIC, BANK_VERSION, n, icon_magic, icon_table).ljust(HEADER_SIZE, b'\x00')
 
     # Entries: name(32) nam_offset nam_size nam2_offset nam2_size ir_offset
     # ir_num_samples nam_model_id block2_model_id.
@@ -389,6 +434,9 @@ def list_bank(path):
     if version != BANK_VERSION:
         sys.exit(f'error: bank version {version}, this tool reads version {BANK_VERSION}')
     print(f'Preset bank v{version}: {n} preset(s), {len(raw)} bytes total')
+    icon_magic, icon_table = struct.unpack_from('<II', raw, 12)
+    has_icon = lambda i: (icon_magic == ICON_MAGIC
+                          and struct.unpack_from('<I', raw, icon_table + 4 * i)[0] != 0)
     model = lambda mid: f' (model {mid})' if mid else ''
     for i in range(n):
         base = HEADER_SIZE + i * ENTRY_SIZE
@@ -403,7 +451,8 @@ def list_bank(path):
             block2 = f'IR {ir_num} taps ({ir_num / 48.0:.1f} ms){model(id2)}'
         else:
             block2 = 'none'
-        print(f'  [{i + 1}] "{name}"  NAM {nam_sz} B{model(id1)}  block 2: {block2}')
+        print(f'  [{i + 1}] "{name}"  NAM {nam_sz} B{model(id1)}  block 2: {block2}'
+              + ('  + picture' if has_icon(i) else ''))
 
 
 def dump_pedal(port, timeout=3.0):
@@ -492,7 +541,7 @@ def flash(path, addr, dfu_timeout=15.0):
 def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('presets', nargs='*', metavar='NAME:NAM[:NAM2|IR]')
+    p.add_argument('presets', nargs='*', metavar='NAME:NAM[:NAM2|IR][#IMAGE]')
     p.add_argument('-o', '--output', default='model_bank.bin', metavar='FILE')
     p.add_argument('--slim', type=float, default=0.0, metavar='FLOAT',
                    help='slim factor for SlimmableContainer .nam files (default: 0.0)')
@@ -530,7 +579,10 @@ def main():
         return os.path.expanduser(part), 0
 
     presets = []
+    icons = []
     for spec in args.presets:
+        spec, _, icon_path = spec.partition('#')
+        icons.append(read_icon(os.path.expanduser(icon_path)) if icon_path else None)
         parts = spec.split(':')
         if len(parts) < 2 or len(parts) > 3:
             sys.exit(f"error: expected NAME:NAM[:NAM2|IR], got '{spec}'")
@@ -559,9 +611,11 @@ def main():
             if id2:
                 print(f'       model {id2}')
 
+        if icon_path:
+            print(f'       picture: {icon_path}')
         presets.append((name, namb, namb2, ir_bytes, id1, id2))
 
-    bank = build_bank(presets)
+    bank = build_bank(presets, icons)
     output_path = os.path.expanduser(args.output)
     with open(output_path, 'wb') as f:
         f.write(bank)

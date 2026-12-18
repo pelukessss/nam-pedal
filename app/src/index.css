@@ -532,3 +532,11 @@ aside.card .btn-block + .btn-block { margin-top: 8px; }
   .card { border: 0; background: #fff; }
   .ptable.midi td, .ptable.midi th { color: #000; border-color: #999; }
 }
+
+/* Model picture for the pedal (IconPicker) */
+.icon-field { margin-bottom: 16px; }
+.icon-row { display: flex; align-items: center; gap: 12px; }
+.icon-preview { width: 64px; height: 64px; flex: none; border-radius: 8px; background: #0b0f0c; image-rendering: pixelated; }
+.icon-preview.empty { border: 1px dashed var(--muted); background: none; }
+.icon-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.icon-buttons { display: flex; flex-wrap: wrap; gap: 6px; }

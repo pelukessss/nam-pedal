@@ -78,6 +78,37 @@ int ArrowAdvance(const Font& f)
 
 } // namespace
 
+void Canvas::Image(int x0, int y0, int w, int h, const uint16_t* px, int r, bool dim)
+{
+    for(int y = 0; y < h; y++)
+    {
+        const int py = y0 + y;
+        if(py < 0 || py >= kHeight)
+            continue;
+        // Corner cut-out: horizontal inset of row y inside a radius-r arc.
+        int inset = 0;
+        const int dy = y < r ? r - y : (y >= h - r ? y - (h - r - 1) : 0);
+        if(dy > 0)
+            while(inset < r && (r - inset) * (r - inset) + dy * dy > r * r)
+                inset++;
+        for(int x = inset; x < w - inset; x++)
+        {
+            const int pxx = x0 + x;
+            if(pxx < 0 || pxx >= kWidth)
+                continue;
+            uint16_t p = px[y * w + x];
+            if(dim)
+            {
+                // Luma at 45 %, back to grey RGB565.
+                const int r8 = (p >> 11) << 3, g8 = ((p >> 5) & 63) << 2, b8 = (p & 31) << 3;
+                const int l  = (r8 * 3 + g8 * 6 + b8) * 45 / 1000;
+                p            = (uint16_t)(((l >> 3) << 11) | ((l >> 2) << 5) | (l >> 3));
+            }
+            px_[py * kWidth + pxx] = p;
+        }
+    }
+}
+
 void Canvas::Blend(int x, int y, uint16_t c, int a)
 {
     if(x < 0 || y < 0 || x >= clip_x1_ || x >= kWidth || y >= kHeight || a <= 0)
