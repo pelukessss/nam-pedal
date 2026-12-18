@@ -1,49 +1,75 @@
-// Preset state in localStorage, so the next visit from the same browser starts
-// where the last one left off. The parsed .nam JSON is not stored (large, and
-// re-downloaded on restore); everything else is.
+// App state in localStorage, so the next visit from the same browser starts
+// where the last one left off: the model library, the pedal presets as last
+// read or edited, and the preview input. The parsed .nam JSON is not stored
+// (large, and fetched again on restore); local files are in IndexedDB
+// (files.ts).
 
 import type { NamBlock, Preset } from './flash';
-import { NUM_PRESETS, emptyPresets } from './flash';
+import { MAX_MODELS } from './flash';
+import type { PedalPresets } from './presets';
+import { NUM_PEDAL_PRESETS, defaultPedalPresets, defaultPreset } from './presets';
 
-const KEY = 't3k_pedal_presets_v1';
+const KEY = 'nam_pedal_app_v2';
 
-interface Stored {
-  presets: Preset[];
+export interface Stored {
+  models: Preset[];
   selected: number;
-  /** DI input the preset preview plays, by URL. */
+  pedal: PedalPresets;
+  /** The library matches the pedal's bank (written or read since the last change). */
+  libraryOnPedal: boolean;
+  /** DI input the preview plays, by URL. */
   previewInput: string | null;
 }
 
 const stripNam = (b: NamBlock | null): NamBlock | null => (b ? { ...b, namJson: null } : null);
+export const stripModel = (p: Preset): Preset => ({ ...p, nam: stripNam(p.nam), nam2: stripNam(p.nam2) });
 
-export function savePresets(presets: Preset[], selected: number, previewInput: string | null): void {
+export function saveState(state: Stored): void {
   try {
-    const stored: Stored = {
-      presets: presets.map((p) => ({ ...p, nam: stripNam(p.nam), nam2: stripNam(p.nam2) })),
-      selected,
-      previewInput,
-    };
-    localStorage.setItem(KEY, JSON.stringify(stored));
+    localStorage.setItem(KEY, JSON.stringify({ ...state, models: state.models.map(stripModel) }));
   } catch {
     // Storage full or disabled: the session still works, it just isn't remembered.
   }
 }
 
-export function loadPresets(): Stored | null {
+/** Brings stored or imported presets back to 8 complete entries. */
+export function normalizePedal(raw: Partial<PedalPresets> | undefined): PedalPresets {
+  const out = defaultPedalPresets();
+  if (!raw || typeof raw !== 'object') return out;
+  if (raw.globals && typeof raw.globals === 'object') out.globals = { ...out.globals, ...raw.globals };
+  if (Array.isArray(raw.presets)) {
+    for (let i = 0; i < NUM_PEDAL_PRESETS; i++) {
+      const p = raw.presets[i];
+      if (p && typeof p === 'object') out.presets[i] = { ...defaultPreset(i), ...p };
+    }
+  }
+  out.current = Number.isInteger(raw.current) ? Math.min(Math.max(0, raw.current!), NUM_PEDAL_PRESETS - 1) : 0;
+  out.firmware = typeof raw.firmware === 'string' ? raw.firmware : null;
+  return out;
+}
+
+export function normalizeModels(raw: unknown): Preset[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((p): p is Preset => !!p && typeof p === 'object')
+    .slice(0, MAX_MODELS)
+    .map((p) => stripModel({ nam: p.nam ?? null, nam2: p.nam2 ?? null, ir: p.ir ?? null, name: typeof p.name === 'string' ? p.name : '' }));
+}
+
+export function loadState(): Stored | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const stored = JSON.parse(raw) as Partial<Stored>;
-    if (!Array.isArray(stored.presets)) return null;
-    const presets = emptyPresets();
-    stored.presets.slice(0, NUM_PRESETS).forEach((p, i) => {
-      if (p && typeof p === 'object') {
-        presets[i] = { nam: stripNam(p.nam ?? null), nam2: stripNam(p.nam2 ?? null), ir: p.ir ?? null };
-      }
-    });
-    const selected = Number.isInteger(stored.selected) ? Math.min(Math.max(0, stored.selected!), NUM_PRESETS - 1) : 0;
-    const previewInput = typeof stored.previewInput === 'string' ? stored.previewInput : null;
-    return { presets, selected, previewInput };
+    const models = normalizeModels(stored.models);
+    const selected = Number.isInteger(stored.selected) ? Math.min(Math.max(0, stored.selected!), Math.max(0, models.length - 1)) : 0;
+    return {
+      models,
+      selected,
+      pedal: normalizePedal(stored.pedal),
+      libraryOnPedal: stored.libraryOnPedal === true,
+      previewInput: typeof stored.previewInput === 'string' ? stored.previewInput : null,
+    };
   } catch {
     return null;
   }

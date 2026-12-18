@@ -1,6 +1,7 @@
 #include "storage.h"
 #include "flash_raw.h"
 #include "daisy_seed.h"
+#include <cstddef>
 #include <cstring>
 
 // The host test (tools/storage_test.cpp) maps the flash onto a buffer.
@@ -16,7 +17,12 @@ namespace storage {
 namespace {
 
 constexpr uint32_t kMagic          = 0x50334B54; // "TK3P"
-constexpr uint16_t kVersion        = 1;
+constexpr uint16_t kVersion        = 2;
+
+// Version 1: the same record without model_key.
+constexpr uint16_t kVersion1     = 1;
+constexpr uint32_t kSizeV1       = offsetof(Record, model_key) + sizeof(uint32_t);
+constexpr uint32_t kCrcOffsetV1  = offsetof(Record, model_key);
 constexpr uint32_t kSlots          = kSize / kSlotSize;
 constexpr uint32_t kSlotsPerSector = flash_raw::kSectorSize / kSlotSize;
 
@@ -47,10 +53,26 @@ uint32_t Crc32(const uint8_t* p, uint32_t n)
     return ~crc;
 }
 
-bool Valid(const Record& r)
+// A valid record in the slot, of either version, read into out (a version 1
+// record gets its keys at 0).
+bool ReadValid(const uint8_t* slot, Record& out)
 {
-    return r.magic == kMagic && r.version == kVersion && r.size == sizeof(Record)
-           && r.crc == Crc32(reinterpret_cast<const uint8_t*>(&r), offsetof(Record, crc));
+    memcpy(&out, slot, sizeof(out));
+    if(out.magic != kMagic)
+        return false;
+    if(out.version == kVersion && out.size == sizeof(Record))
+        return out.crc == Crc32(slot, offsetof(Record, crc));
+    if(out.version == kVersion1 && out.size == kSizeV1)
+    {
+        uint32_t crc;
+        memcpy(&crc, slot + kCrcOffsetV1, sizeof(crc));
+        if(crc != Crc32(slot, kCrcOffsetV1))
+            return false;
+        memset(out.model_key, 0, sizeof(out.model_key));
+        out.crc = 0;
+        return true;
+    }
+    return false;
 }
 
 bool Blank(uint32_t slot)
@@ -71,8 +93,7 @@ bool Load(Record& out)
     for(uint32_t s = 0; s < kSlots; s++)
     {
         Record r;
-        memcpy(&r, SlotPtr(s), sizeof(r));
-        if(!Valid(r))
+        if(!ReadValid(SlotPtr(s), r))
             continue;
         if(!found || (int32_t)(r.seq - last_seq) > 0)
         {

@@ -12,6 +12,11 @@
 > e dissolvenza al cambio di modello (`dsp.h`, prova in `tools/dsp_test.cpp`). Dal passo 5 c'è il MIDI: Program Change, CC bypass e
 > CC canale in ingresso, Program Change o THRU in uscita (`midi.cpp`, prova in `tools/midi_test.cpp`). Il resto di
 > questo README descrive il pedale TONE3000 originale.
+>
+> **Companion app (firmware 0.6).** L'app in `app/` carica la libreria dei modelli (fino a 16) e legge e scrive
+> gli 8 preset via USB: comandi seriali `'P'` e righe `#BEGIN`/`#G`/`#P`/`#END` (`preset_io.*`, prova al computer
+> in `tools/preset_io_test.cpp`). I preset salvano la chiave dei modelli (registro in flash versione 2, che legge
+> anche la versione 1), così riordinare la libreria non li sposta. Vedi [`app/README.md`](app/README.md).
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs
 [Neural Amp Modeler A2](https://www.tone3000.com/blog/introducing-neural-amp-modeler-nam-architecture-2-a2)

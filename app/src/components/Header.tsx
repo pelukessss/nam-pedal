@@ -10,15 +10,20 @@ export function Header({ user }: Props) {
   return (
     <header className="header">
       <div className="header-brand">
-        <Tone3000Logo />
-        <span className="header-sub">DIY PEDAL</span>
+        <span className="header-title">PEDALE NAM</span>
+        <span className="header-sub">LIBRERIA E PRESET</span>
       </div>
-      {user && (
-        <div className="header-right">
-          {user.avatar_url && <CrossOriginImage src={user.avatar_url} alt="" className="avatar" />}
-          <span className="muted">@{user.username}</span>
-        </div>
-      )}
+      <div className="header-right">
+        {user && (
+          <>
+            {user.avatar_url && <CrossOriginImage src={user.avatar_url} alt="" className="avatar" />}
+            <span className="muted">@{user.username}</span>
+          </>
+        )}
+        <span className="header-powered">
+          <Tone3000Logo />
+        </span>
+      </div>
     </header>
   );
 }

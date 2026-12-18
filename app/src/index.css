@@ -182,8 +182,6 @@ h1, h2, h3, p { margin: 0; }
 .splash-copy { max-width: 520px; color: var(--muted); font-size: 15px; line-height: 1.5; }
 .splash-brand { display: flex; align-items: center; gap: 16px; }
 .splash-pedal {
-  padding-left: 16px;
-  border-left: 1px solid var(--border);
   font: 700 22px var(--mono);
   letter-spacing: 0.08em;
 }
@@ -253,7 +251,6 @@ h1, h2, h3, p { margin: 0; }
 .tile-add-1::before { right: 0; }
 .tile-add-2::before { left: 0; }
 .tile-add svg { position: relative; }
-.pedal-sync, .pedal-firmware { margin-top: 8px; }
 
 /* Block detail */
 .detail {
@@ -401,27 +398,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* Pedal faceplate: flat face drawn in face millimetres, with rendered knob and bezel sprites
    on top (see components/Pedal.tsx) */
-.face {
-  display: block;
-  width: 100%;
-  height: auto;
-  margin-bottom: 16px;
-  border-radius: var(--radius);
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.face-alu { fill: #e1e2e4; }
-.face-ink { fill: var(--bg); }
-.face-hit { cursor: pointer; }
-.face-hit image { pointer-events: none; }
-.face-lit { opacity: 0; transition: opacity 0.1s; }
-.face-lit.on { opacity: 1; }
-.face-knob-img { transition: transform 0.15s ease-out; pointer-events: none; }
-.face-knob-img.dragging { transition: none; }
-.face-knob { cursor: grab; }
-.face-knob.dragging { cursor: grabbing; }
-.pedal-flash { margin-top: auto; }
+
 
 /* Dialog */
 .backdrop {
@@ -486,3 +463,72 @@ h1, h2, h3, p { margin: 0; }
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Header and splash of this fork */
+.header-title { font: 700 15px var(--mono); letter-spacing: 0.08em; }
+.header-powered { display: flex; align-items: center; opacity: 0.7; }
+.header-powered .header-logo { height: 14px; }
+.splash-powered { display: inline-flex; align-items: center; gap: 8px; color: var(--subtle); font-size: 12px; }
+.splash-logo-small { height: 14px; }
+
+/* Form fields */
+.input {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--raised);
+  min-width: 0;
+}
+.input option { background: var(--raised); color: var(--text); }
+.input-warn { border-color: var(--yellow); }
+.input-unit { display: inline-flex; align-items: center; gap: 6px; }
+.input-unit .input { width: 64px; }
+.param { display: flex; flex-direction: column; gap: 6px; }
+.param-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin: 8px 0 16px; }
+.name-field { margin-bottom: 16px; }
+.name-field .input { width: 100%; }
+.small { font-size: 12px; }
+.warn { color: var(--yellow); }
+.btn-small { height: 28px; padding: 0 12px; font-size: 12px; }
+.file-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.button-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 8px; }
+.disclosure { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; padding: 0; border: 0; background: none; }
+.empty { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+
+/* Library */
+.lib { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lib-row { display: flex; align-items: center; border-radius: 8px; }
+.lib-row.active { background: var(--raised); box-shadow: inset 2px 0 0 var(--yellow); }
+.lib-main { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 6px 8px; border: 0; background: none; text-align: left; }
+.lib-num { font: 700 12px var(--mono); color: var(--muted); }
+.lib-text { display: flex; flex-direction: column; min-width: 0; }
+.lib-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-tools { display: flex; }
+.lib-state { margin: 12px 0 8px; font-size: 12px; color: var(--muted); }
+.lib-state.warn { color: var(--yellow); }
+aside.card .btn-block + .btn-block { margin-top: 8px; }
+
+/* Pedal presets */
+.card.wide { grid-column: 1 / -1; }
+.table-wrap { overflow-x: auto; }
+.ptable { width: 100%; border-collapse: collapse; }
+.ptable th { text-align: left; font: 700 11px var(--mono); color: var(--muted); text-transform: uppercase; padding: 6px; }
+.ptable td { padding: 4px 6px; border-top: 1px solid var(--border); vertical-align: middle; }
+.ptable tr.current td { background: rgba(255, 255, 0, 0.05); }
+.ptable tr.more td { border-top: 0; }
+.ptable select.input { max-width: 200px; }
+.pcode { font: 700 13px var(--mono); }
+.name-cell { display: flex; gap: 6px; }
+.name-cell .input:last-child { width: 150px; }
+.color-select { width: 44px; }
+.midi-title { margin-top: 20px; }
+.ptable.midi td, .ptable.midi th { padding: 4px 10px; }
+
+@media print {
+  .header, .banner, aside.card, .main > .card:first-child, .button-row, .disclosure, .param-grid, .ptable:not(.midi), .muted.small, .warn { display: none !important; }
+  body { background: #fff; color: #000; }
+  .card { border: 0; background: #fff; }
+  .ptable.midi td, .ptable.midi th { color: #000; border-color: #999; }
+}

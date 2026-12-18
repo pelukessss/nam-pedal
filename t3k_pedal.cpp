@@ -58,6 +58,7 @@
 #include "st7789.h"
 #include "canvas.h"
 #include "fonts.h"
+#include "preset_io.h"
 #include "ui.h"
 #include "watchdog.h"
 #include "storage.h"
@@ -150,7 +151,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.5";
+static constexpr const char* kFirmwareVersion = "0.6";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -182,26 +183,68 @@ static volatile float peak_out = 0.0f;
 
 static NAM_DTCM Eq3Band eq;
 
-// USB serial commands, one byte each. Flags are set by the receive callback
-// and acted on in the main loop, outside the ISR context.
+// USB serial commands. Single bytes, acted on in the main loop outside the
+// ISR context:
 //   'D'  reset into the Daisy bootloader (DFU) — used by the app and
 //        `make program-dfu PORT=` / `pack_models.py --port` before flashing
 //   'B'  print the preset bank directory (see PrintBankDirectory) — used by
 //        the app's "Sync from pedal"
-static volatile bool dfu_requested  = false;
-static volatile bool bank_requested = false;
+//   'P'  print the presets and global settings (preset_io.h)
+// and lines that start with '#' and end with '\n', which write the presets
+// (preset_io.h). Bytes inside such a line are never taken as single-byte
+// commands, so a name can't trigger DFU.
+static volatile bool dfu_requested     = false;
+static volatile bool bank_requested    = false;
+static volatile bool presets_requested = false;
+
+// Received '#' lines, from the receive callback to the main loop.
+static constexpr int kRxLines = 16;
+static char          rx_lines[kRxLines][preset_io::kMaxLine + 1];
+static volatile int  rx_head = 0, rx_tail = 0; // written by ISR / main loop
+static char          rx_cur[preset_io::kMaxLine + 1];
+static int           rx_len      = -1; // -1: not inside a '#' line
+static volatile bool rx_overflow = false;
 
 static void OnUsbReceive(uint8_t* buf, uint32_t* len)
 {
     for(uint32_t i = 0; i < *len; i++)
     {
-        if(buf[i] == 'D')
+        const char c = (char)buf[i];
+        if(rx_len >= 0)
+        {
+            if(c == '\n')
+            {
+                rx_cur[rx_len] = '\0';
+                const int next = (rx_head + 1) % kRxLines;
+                if(next == rx_tail)
+                    rx_overflow = true;
+                else
+                {
+                    memcpy(rx_lines[rx_head], rx_cur, rx_len + 1);
+                    rx_head = next;
+                }
+                rx_len = -1;
+            }
+            else if(rx_len < preset_io::kMaxLine)
+                rx_cur[rx_len++] = c;
+            else
+                rx_overflow = true; // the line is cut; #END reports it
+            continue;
+        }
+        if(c == '#')
+        {
+            rx_cur[0] = '#';
+            rx_len    = 1;
+        }
+        else if(c == 'D')
         {
             dfu_requested = true;
             return;
         }
-        if(buf[i] == 'B')
+        else if(c == 'B')
             bank_requested = true;
+        else if(c == 'P')
+            presets_requested = true;
     }
 }
 
@@ -1059,6 +1102,7 @@ static uint16_t DSY_SDRAM_BSS shown_px[Canvas::kWidth * Canvas::kHeight];
 // Model names for the Canali page: the bank's entry names.
 static constexpr int kMaxModels = 16;
 static char          model_names[kMaxModels][33];
+static uint32_t      model_keys[kMaxModels]; // preset_io::ModelKey of each entry
 static int           num_models = 0;
 
 static void InitModelNames()
@@ -1066,8 +1110,30 @@ static void InitModelNames()
     num_models = (int)GetBankNumPresets();
     if(num_models > kMaxModels)
         num_models = kMaxModels;
+    const PresetEntry* entries = reinterpret_cast<const PresetEntry*>(
+        MODEL_BANK_ADDR + sizeof(ModelBankHeader));
     for(int i = 0; i < num_models; i++)
+    {
         GetPresetName(i, model_names[i], sizeof(model_names[i]));
+        model_keys[i]
+            = preset_io::ModelKey(entries[i].nam_model_id, entries[i].block2_model_id);
+    }
+}
+
+static uint32_t ModelKeyAt(int i)
+{
+    return (i >= 0 && i < num_models) ? model_keys[i] : 0;
+}
+
+// Points each channel of the presets at the bank entry with its key (see
+// storage::Record::model_key), so they follow their models when the
+// companion app reorders the bank.
+static void ResolveModels(Preset* presets, const uint32_t (*keys)[2])
+{
+    for(int i = 0; i < kNumPresets; i++)
+        for(int c = 0; c < 2; c++)
+            presets[i].model[c] = (uint8_t)preset_io::ResolveModel(
+                keys[i][c], presets[i].model[c], model_keys, num_models);
 }
 
 static const char* ModelNameAt(int i)
@@ -1112,7 +1178,11 @@ static void FillRecord(storage::Record& r)
     r.glob    = ui.Glob();
     r.current = (uint8_t)ui.Current();
     for(int i = 0; i < kNumPresets; i++)
-        r.presets[i] = ui.PresetAt(i);
+    {
+        r.presets[i]      = ui.PresetAt(i);
+        r.model_key[i][0] = ModelKeyAt(r.presets[i].model[0]);
+        r.model_key[i][1] = ModelKeyAt(r.presets[i].model[1]);
+    }
 }
 
 static bool OnSettingsPage()
@@ -1235,6 +1305,89 @@ static void ApplySound(Applied& a, uint32_t now)
     }
 }
 
+// ── Presets over USB serial (companion app) ──────────────────────────────
+//
+// 'P' prints the saved presets and the global settings; '#' lines between
+// #BEGIN and #END replace them, applied and saved at #END like a Salva
+// (see preset_io.h for the format).
+
+static void PrintPresets()
+{
+    char line[preset_io::kMaxLine + 64];
+    hw.PrintLine("T3K-PRESETS-BEGIN");
+    preset_io::FormatHeader(line, sizeof(line), ui.Current(), num_models,
+                            kFirmwareVersion);
+    hw.PrintLine("%s", line);
+    preset_io::FormatGlobals(line, sizeof(line), ui.Glob());
+    hw.PrintLine("%s", line);
+    for(int i = 0; i < kNumPresets; i++)
+    {
+        const Preset& p = ui.PresetAt(i);
+        preset_io::FormatPreset(line, sizeof(line), i, p, ModelKeyAt(p.model[0]),
+                                ModelKeyAt(p.model[1]));
+        hw.PrintLine("%s", line);
+    }
+    hw.PrintLine("T3K-PRESETS-END");
+}
+
+static preset_io::Staging staging;
+static bool               staging_error = false;
+static char               staging_err[48];
+
+static void HandleSerialLines(uint32_t now)
+{
+    while(rx_tail != rx_head)
+    {
+        const char* line = rx_lines[rx_tail];
+        preset_io::Cmd cmd;
+        char           err[48] = "";
+        const bool     ok
+            = preset_io::ParseLine(line, staging, cmd, err, sizeof(err));
+        rx_tail = (rx_tail + 1) % kRxLines;
+        if(cmd == preset_io::Cmd::BEGIN)
+        {
+            for(int i = 0; i < kNumPresets; i++)
+            {
+                staging.presets[i] = ui.PresetAt(i);
+                staging.key[i][0]  = ModelKeyAt(staging.presets[i].model[0]);
+                staging.key[i][1]  = ModelKeyAt(staging.presets[i].model[1]);
+            }
+            staging.glob  = ui.Glob();
+            staging_error = false;
+            rx_overflow   = false;
+            continue;
+        }
+        if(!ok && !staging_error)
+        {
+            staging_error = true;
+            snprintf(staging_err, sizeof(staging_err), "%s", err);
+        }
+        if(cmd != preset_io::Cmd::END)
+        {
+            if(!ok && !staging.open)
+                hw.PrintLine("T3K-WRITE-ERR %s", err); // outside a write
+            continue;
+        }
+        if(rx_overflow)
+            hw.PrintLine("T3K-WRITE-ERR riga troppo lunga o troppe righe");
+        else if(staging_error)
+            hw.PrintLine("T3K-WRITE-ERR %s", staging_err);
+        else
+        {
+            ResolveModels(staging.presets, staging.key);
+            for(int i = 0; i < kNumPresets; i++)
+                for(int c = 0; c < 2; c++)
+                    if(staging.presets[i].model[c] >= num_models)
+                        staging.presets[i].model[c] = 0;
+            ui.Restore(staging.presets, staging.glob, ui.Current());
+            ui.Notify("Preset dal computer", now);
+            hw.PrintLine("T3K-WRITE-OK");
+        }
+        staging_error = false;
+        rx_overflow   = false;
+    }
+}
+
 // ── MIDI (step 5) ─────────────────────────────────────────────────────────
 //
 // Spec's MIDI table: on the chosen channel, Program Change n loads preset
@@ -1338,7 +1491,10 @@ int main(void)
         storage::Record rec;
         const bool      found = storage::Load(rec);
         if(found)
+        {
+            ResolveModels(rec.presets, rec.model_key);
             ui.Restore(rec.presets, rec.glob, rec.current);
+        }
         LOG("Stored settings: %s, preset P%02d", found ? "found" : "none (defaults)",
             ui.Current() + 1);
         FillRecord(flash_rec);
@@ -1443,6 +1599,12 @@ int main(void)
             bank_requested = false;
             PrintBankDirectory();
         }
+        if(presets_requested)
+        {
+            presets_requested = false;
+            PrintPresets();
+        }
+        HandleSerialLines(now);
 
         ControlEvent ev;
         while(Controls::Poll(ev))

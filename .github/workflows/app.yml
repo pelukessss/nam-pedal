@@ -1,28 +1,28 @@
 name: App
 
-# Builds the companion web app on every change and publishes it to GitHub
-# Pages, which is the origin tone3000.com proxies for
-# https://www.tone3000.com/diy-pedal/app (a rewrite in the site's next.config).
-#
-# The build is made for that URL (Vite base /diy-pedal/app/), so the Pages
-# site is not meant to be browsed directly: its root redirects to the live
-# page. Pull requests only build, to catch type and bundling errors.
+# Builds the companion web app on every change and publishes it to this
+# fork's GitHub Pages, at https://pelukessss.github.io/nam-pedal/app/ (Vite
+# base /nam-pedal/app/). The site root redirects there. Pull requests only
+# build, to catch type and bundling errors. Pages must be on, with Source:
+# GitHub Actions (Settings > Pages); on a private repository that needs a
+# paid GitHub plan.
 #
 # The build also ships the prebuilt firmware for the app's "Install firmware"
-# dialog: `npm run firmware` copies t3k_pedal.bin from the latest GitHub release
+# dialog: `npm run firmware` copies t3k_pedal.bin from this repository's latest
+# GitHub release (never TONE3000's, which would replace the fork's firmware)
 # and the Daisy bootloader from the libDaisy submodule into the site (a browser
 # cannot fetch release assets itself, they are served without CORS headers).
 # The Firmware workflow dispatches this one after attaching a release binary,
 # so the app picks up each new release.
 #
 # Secret T3K_PUBLISHABLE_KEY in the "Pages" environment: a TONE3000 publishable
-# key (t3k_pub_..., Settings > API Keys) with https://www.tone3000.com/diy-pedal/app
+# key (t3k_pub_..., Settings > API Keys) with https://pelukessss.github.io/nam-pedal/app
 # registered as a redirect URI. Environment secrets are only visible to jobs
 # that declare the environment, hence `environment: Pages` on the build job.
 # The deploy job uses github-pages, the environment Pages itself deploys to.
 on:
   push:
-    branches: [main, t3k-pedal]
+    branches: [main]
     paths: [app/**, .github/workflows/app.yml]
   pull_request:
     paths: [app/**, .github/workflows/app.yml]
@@ -38,7 +38,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP_URL: https://www.tone3000.com/diy-pedal/app
+  APP_URL: https://pelukessss.github.io/nam-pedal/app/
 
 jobs:
   build:
@@ -64,18 +64,27 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: git submodule update --init --depth 1 libDaisy
 
+      # Until the first v* release there is no firmware to ship: the app then
+      # builds without the "Install firmware" button.
       - name: Stage release firmware
         env:
           GH_TOKEN: ${{ github.token }}
-        run: npm run firmware
+        run: npm run firmware || echo "::warning::No firmware release to ship yet; the app has no Install firmware button."
+
 
       - name: Build
         env:
           VITE_PUBLISHABLE_KEY: ${{ secrets.T3K_PUBLISHABLE_KEY }}
         run: |
           if [ -z "$VITE_PUBLISHABLE_KEY" ]; then
-            echo "::error::Secret T3K_PUBLISHABLE_KEY is not set in the Pages environment (Settings > Environments > Pages)."
-            exit 1
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              # A pull request only checks that the app builds; nothing is deployed.
+              echo "::warning::Secret T3K_PUBLISHABLE_KEY is not set: building with a placeholder key (pull request check only)."
+              export VITE_PUBLISHABLE_KEY=t3k_pub_placeholder
+            else
+              echo "::error::Secret T3K_PUBLISHABLE_KEY is not set in the Pages environment (Settings > Environments > Pages)."
+              exit 1
+            fi
           fi
           npm run build
 
@@ -89,7 +98,7 @@ jobs:
           <!doctype html>
           <meta charset="utf-8">
           <meta http-equiv="refresh" content="0; url=${APP_URL}">
-          <title>TONE3000 DIY Pedal</title>
+          <title>Pedale NAM</title>
           <a href="${APP_URL}">${APP_URL}</a>
           EOF
 

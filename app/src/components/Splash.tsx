@@ -4,23 +4,32 @@ interface Props {
   signedIn: boolean;
   busy: boolean;
   onContinue: () => void;
+  /** Enter without a TONE3000 account: files from the computer only. */
+  onLocal: () => void;
 }
 
-export function Splash({ signedIn, busy, onContinue }: Props) {
-  const cta = busy ? 'Waiting for TONE3000' : signedIn ? 'Select Presets' : 'Log in or Create Account';
+export function Splash({ signedIn, busy, onContinue, onLocal }: Props) {
+  const cta = busy ? 'In attesa di TONE3000' : signedIn ? 'Apri la libreria' : 'Accedi con TONE3000';
   return (
     <section className="splash">
       <div className="splash-brand">
-        <Tone3000Logo className="splash-logo" />
-        <span className="splash-pedal">DIY PEDAL</span>
+        <span className="splash-pedal">PEDALE NAM</span>
       </div>
       <p className="splash-copy">
-        Load NAM captures and cab IRs from TONE3000 onto the four presets of your DIY pedal over USB.
-        Open source hardware and firmware for makers.
+        Carica nel pedale la libreria di modelli NAM A2-Lite e IR di cassa, da TONE3000 o dal computer, e
+        organizza gli 8 preset con i loro canali CH 1 e CH 2, via USB.
       </p>
       <button className="btn btn-primary" disabled={busy} onClick={onContinue}>
         {cta}
       </button>
+      {!signedIn && (
+        <button className="btn" disabled={busy} onClick={onLocal}>
+          Continua senza account (solo file dal computer)
+        </button>
+      )}
+      <span className="splash-powered">
+        Modelli da <Tone3000Logo className="splash-logo-small" />
+      </span>
     </section>
   );
 }

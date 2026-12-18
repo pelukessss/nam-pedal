@@ -1,6 +1,11 @@
 // Web Serial link to the running firmware's USB CDC port. One-byte commands:
 //   'D'  reset into the Daisy bootloader (DFU) for flashing
-//   'B'  print the preset bank directory (see readBankDirectory)
+//   'B'  print the bank directory, i.e. the model library (see readBankDirectory)
+//   'P'  print the 8 presets and the global settings (see readPedalPresets)
+// and '#' lines that write the presets (see writePedalPresets, presets.ts).
+
+import type { PedalPresets } from './presets';
+import { PRESETS_END, parsePresetDump, presetWriteLines } from './presets';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -14,8 +19,8 @@ export const PEDAL_PID = 0x5740;
 export class NotPedalFirmwareError extends Error {
   constructor() {
     super(
-      'This Seed is not running the pedal firmware, so it cannot take the trigger. ' +
-        'Hold BOOT, tap RESET, release BOOT (the LED stops blinking), then use Connect and install.',
+      'Questa Seed non sta eseguendo il firmware del pedale, quindi non risponde. ' +
+        'Tieni premuto BOOT, premi e rilascia RESET, rilascia BOOT, poi usa Collega e installa.',
     );
   }
 }
@@ -75,7 +80,7 @@ const END = 'T3K-BANK-END';
 export function parseBankDirectory(text: string): PedalBank {
   const start = text.indexOf(BEGIN);
   const end = text.indexOf(END, start + BEGIN.length);
-  if (start < 0 || end < 0) throw new Error("No bank directory in the pedal's reply.");
+  if (start < 0 || end < 0) throw new Error('Nessun elenco dei modelli nella risposta del pedale.');
   const lines = text
     .slice(start + BEGIN.length, end)
     .split(/\r?\n/)
@@ -85,7 +90,10 @@ export function parseBankDirectory(text: string): PedalBank {
   let current = 0;
   const presets: PedalPresetEntry[] = [];
   for (const line of lines) {
-    if (line.startsWith('error=')) throw new Error(`Pedal reports: ${line.slice(6)}`);
+    if (line.startsWith('error=')) {
+      if (line === 'error=no bank') return { current: 0, presets: [] };
+      throw new Error(`Il pedale segnala: ${line.slice(6)}`);
+    }
     const nameAt = line.indexOf(' name=');
     const head = nameAt >= 0 ? line.slice(0, nameAt) : line;
     const fields = new Map<string, string>();
@@ -110,21 +118,23 @@ export function parseBankDirectory(text: string): PedalBank {
   return { current, presets };
 }
 
-// Ask the plugged-in pedal for its bank directory. Times out when the firmware
-// doesn't answer (older firmware without the 'B' command, or not the pedal).
-export async function readBankDirectory(timeoutMs = 3000): Promise<PedalBank> {
+// Send bytes to the pedal and collect its reply until one of the markers
+// arrives or the time runs out (older firmware without the command, or not
+// the pedal).
+async function exchange(send: Uint8Array, until: string[], timeoutMs: number): Promise<string> {
   const port = await openPedalPort();
   const decoder = new TextDecoder();
   let text = '';
+  const done = () => until.some((m) => text.includes(m));
   try {
     const writer = port.writable!.getWriter();
-    await writer.write(new Uint8Array([0x42])); // 'B'
+    await writer.write(send);
     writer.releaseLock();
 
     const reader = port.readable!.getReader();
     const deadline = Date.now() + timeoutMs;
     try {
-      while (!text.includes(END)) {
+      while (!done()) {
         const remaining = deadline - Date.now();
         if (remaining <= 0) break;
         const timer = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), remaining));
@@ -142,8 +152,29 @@ export async function readBankDirectory(timeoutMs = 3000): Promise<PedalBank> {
   } finally {
     await port.close().catch(() => undefined);
   }
-  if (!text.includes(END)) {
-    throw new Error('The pedal did not answer. Update its firmware to a version with "Sync from pedal" support.');
-  }
-  return parseBankDirectory(text);
+  if (!done()) throw new Error('Il pedale non ha risposto. Serve il firmware 0.6 o successivo.');
+  return text;
+}
+
+// Ask the plugged-in pedal for its bank directory (the model library).
+export async function readBankDirectory(timeoutMs = 3000): Promise<PedalBank> {
+  return parseBankDirectory(await exchange(new Uint8Array([0x42]), [END], timeoutMs)); // 'B'
+}
+
+// ─── Presets ─────────────────────────────────────────────────────────────────
+
+export async function readPedalPresets(timeoutMs = 3000): Promise<PedalPresets> {
+  return parsePresetDump(await exchange(new Uint8Array([0x50]), [PRESETS_END], timeoutMs)); // 'P'
+}
+
+/**
+ * Writes all presets and global settings. The pedal applies them at #END as
+ * if saved from the pedal (any unsaved edit on the pedal is dropped).
+ */
+export async function writePedalPresets(data: PedalPresets, timeoutMs = 5000): Promise<void> {
+  // Bytes 0x80-0xFF never appear: names travel as hex.
+  const bytes = new TextEncoder().encode(presetWriteLines(data).map((l) => `${l}\n`).join(''));
+  const reply = await exchange(bytes, ['T3K-WRITE-OK', 'T3K-WRITE-ERR'], timeoutMs);
+  const err = /T3K-WRITE-ERR ?([^\r\n]*)/.exec(reply);
+  if (err) throw new Error(`Il pedale ha rifiutato i preset: ${err[1] || 'errore sconosciuto'}`);
 }

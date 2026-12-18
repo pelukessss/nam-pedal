@@ -9,7 +9,8 @@
 // Usage: npm run firmware            (latest release)
 //        FIRMWARE_TAG=v1.2.0 npm run firmware
 // Env:   GH_TOKEN / GITHUB_TOKEN     optional, lifts the anonymous API rate limit
-//        GITHUB_REPOSITORY           owner/repo, defaults to tone-3000/t3k-diy-pedal
+//        GITHUB_REPOSITORY           owner/repo, defaults to pelukessss/nam-pedal (this fork:
+//                                    the TONE3000 release would replace the fork's firmware)
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -19,7 +20,7 @@ const APP = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(APP, 'public', 'firmware');
 const LIBDAISY_CORE = join(APP, '..', 'libDaisy', 'core');
 
-const REPO = process.env.GITHUB_REPOSITORY || 'tone-3000/t3k-diy-pedal';
+const REPO = process.env.GITHUB_REPOSITORY || 'pelukessss/nam-pedal';
 const TAG = process.env.FIRMWARE_TAG;
 const TOKEN = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
 const ASSET = 't3k_pedal.bin';
