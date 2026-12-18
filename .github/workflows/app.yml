@@ -77,8 +77,14 @@ jobs:
           VITE_PUBLISHABLE_KEY: ${{ secrets.T3K_PUBLISHABLE_KEY }}
         run: |
           if [ -z "$VITE_PUBLISHABLE_KEY" ]; then
-            echo "::error::Secret T3K_PUBLISHABLE_KEY is not set in the Pages environment (Settings > Environments > Pages)."
-            exit 1
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              # A pull request only checks that the app builds; nothing is deployed.
+              echo "::warning::Secret T3K_PUBLISHABLE_KEY is not set: building with a placeholder key (pull request check only)."
+              export VITE_PUBLISHABLE_KEY=t3k_pub_placeholder
+            else
+              echo "::error::Secret T3K_PUBLISHABLE_KEY is not set in the Pages environment (Settings > Environments > Pages)."
+              exit 1
+            fi
           fi
           npm run build
 
