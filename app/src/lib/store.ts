@@ -6,6 +6,7 @@
 
 import type { NamBlock, Preset } from './flash';
 import { MAX_MODELS } from './flash';
+import { iconById } from './builtinIcons';
 import type { PedalPresets } from './presets';
 import { NAME_MAX, NAME_MAX_LEGACY, NUM_PEDAL_PRESETS, defaultPedalPresets, defaultPreset } from './presets';
 
@@ -52,6 +53,12 @@ export function normalizePedal(raw: Partial<PedalPresets> | undefined): PedalPre
   return out;
 }
 
+/** Picture of a stored entry: a built-in id, or firmware 0.7's `image` ("builtin:<id>"; photos are dropped). */
+function storedIcon(p: Preset & { image?: unknown }): string | undefined {
+  const id = typeof p.icon === 'string' ? p.icon : typeof p.image === 'string' && p.image.startsWith('builtin:') ? p.image.slice(8) : undefined;
+  return iconById(id)?.id;
+}
+
 export function normalizeModels(raw: unknown): Preset[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -63,7 +70,7 @@ export function normalizeModels(raw: unknown): Preset[] {
         nam2: p.nam2 ?? null,
         ir: p.ir ?? null,
         name: typeof p.name === 'string' ? p.name : '',
-        image: p.image === null || (typeof p.image === 'string' && (p.image.startsWith('data:image/') || p.image.startsWith('builtin:'))) ? p.image : undefined,
+        icon: storedIcon(p),
       }),
     );
 }

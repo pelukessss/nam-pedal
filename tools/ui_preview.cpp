@@ -1,13 +1,14 @@
 // Renders the pedal's screens on a PC, to check layout and gestures without
 // the hardware. Writes one PPM per scenario (320x240, 2x scaled) into the
-// output folder given as the only argument. Model 1 has a stand-in picture,
-// so the PLAY shots of P01 show it and the others show the text alone.
+// output folder given as the only argument. Model 1 has a picture, so the
+// PLAY shots of P01 show it and the others show the text alone.
 //
 //   g++ -std=c++17 -I. -IlibDaisy/src tools/ui_preview.cpp ui.cpp canvas.cpp
-//       fonts.cpp -o /tmp/ui_preview
+//       fonts.cpp model_icons.cpp -o /tmp/ui_preview
 //   /tmp/ui_preview /tmp/screens
 
 #include "ui.h"
+#include "model_icons.h"
 #include <cstdio>
 #include <string>
 
@@ -22,31 +23,17 @@ static const char* Model(int i)
     return names[i % 4];
 }
 
-// Stand-in for a model picture: a small amp head on a light backdrop.
-static uint16_t icon[Ui::kIconSize * Ui::kIconSize];
+// Model pictures from the firmware's set (model_icons.cpp): model i shows
+// picture i + 1.
+static uint16_t icons[4][Ui::kIconSize * Ui::kIconSize];
 static void MakeIcon()
 {
-    const int n = Ui::kIconSize;
-    for(int yy = 0; yy < n; yy++)
-        for(int xx = 0; xx < n; xx++)
-        {
-            const int x = xx * 64 / n, y = yy * 64 / n; // drawn on a 64 px grid
-            uint16_t c = Rgb(215 - y, 210 - y, 200 - y);             // backdrop
-            if(x >= 5 && x < 59 && y >= 16 && y < 52) c = Hex(0x1c1a19);   // tolex
-            if(x >= 8 && x < 56 && y >= 19 && y < 37)                   // grille
-                c = (x % 2) ? Hex(0xc4aa78) : Hex(0xaa9164);
-            if(x >= 8 && x < 56 && y >= 39 && y < 49) c = Hex(0xcdb46e);   // panel
-            for(int k = 0; k < 7; k++)                                   // knobs
-            {
-                const int dx = x - (13 + k * 6), dy = y - 44;
-                if(dx * dx + dy * dy <= 4) c = Hex(0xebe1c8);
-            }
-            if(x >= 24 && x < 40 && y >= 11 && y < 16) c = Hex(0x282624);  // handle
-            icon[yy * n + xx] = c;
-        }
+    static const int nums[4] = {3, 1, 2, 7}; // blackface, plexi, 80s, high gain
+    for(int i = 0; i < 4; i++)
+        DecodeModelIcon(*FindModelIcon(nums[i]), icons[i]);
 }
 static bool            all_icons = false; // the two-line PLAY shots give every model the picture
-static const uint16_t* Icon(int i) { return (i == 0 || all_icons) ? icon : nullptr; }
+static const uint16_t* Icon(int i) { return (i == 0 || all_icons) ? icons[i % 4] : nullptr; }
 
 static void Save(const Canvas& c, const std::string& path)
 {

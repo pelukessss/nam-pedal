@@ -11,7 +11,7 @@ import { DfuDevice } from './webdfu';
 import type { FlashProgress } from './webdfu';
 import type { Model, Tone } from '../types';
 import { modelKey } from './presets';
-import { iconRgb565 } from './icon';
+import { iconById } from './builtinIcons';
 
 // A chain block: a tone with its selectable models and the active one.
 export interface Block {
@@ -33,8 +33,8 @@ export interface Preset {
   ir: Block | null;
   /** Name in the bank and on the pedal's Canali page; empty = block 1's model name. */
   name?: string;
-  /** Picture for PLAY: undefined = block 1's TONE3000 picture, null = none, else a PNG data URL (icon.ts). */
-  image?: string | null;
+  /** Picture for PLAY: id of one of the built-in pictures (builtinIcons.ts); absent = none. */
+  icon?: string;
 }
 export type BlockKind = 'nam' | 'nam2' | 'ir';
 export type NamKind = 'nam' | 'nam2';
@@ -89,12 +89,7 @@ export async function buildBankImage(
       ir,
       namModelId: p.nam!.model.id,
       block2ModelId: (p.nam2 ?? p.ir)?.model.id ?? 0,
-      // A picture that can't be read (offline, a removed TONE3000 image) is
-      // left out: the pedal then shows the name alone.
-      icon: await iconRgb565(p).catch((err) => {
-        console.warn(`Immagine del modello "${entryName(p)}" non usata:`, err);
-        return null;
-      }),
+      iconNum: iconById(p.icon)?.num ?? 0,
     });
   }
 

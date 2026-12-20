@@ -1,11 +1,17 @@
-// Built-in pictures for library entries, drawn as SVG in the style of the
-// pedal's mockup: gear on a light studio backdrop, readable at 96x96. The amps
-// recall the classic styles by covering, grille cloth, panel and knobs only:
-// no makers' names or logos. An entry
-// stores `builtin:<id>` in its `image` (icon.ts), so backups stay small.
+// The pictures the pedal shows in PLAY beside the preset name, drawn as SVG
+// in the style of the pedal's mockup: gear on a light studio backdrop,
+// readable at 96x96. The amps recall the classic styles by covering, grille
+// cloth, panel and knobs only: no makers' names or logos.
+//
+// The firmware carries the same pictures (model_icons.cpp, made from this
+// file by tools/make_icons.py) and the bank names one per entry by `num`. So
+// `num` never changes and a new picture takes the next number: change a
+// drawing or add one here, then run tools/make_icons.py and rebuild the
+// firmware.
 
 export interface BuiltinIcon {
-  id: string;
+  num: number; // 1..255, the number the bank stores (0 = no picture)
+  id: string; // the name the app's library and backups store
   label: string;
   svg: string;
 }
@@ -128,36 +134,43 @@ const combo = (h: HeadStyle, m = 0) => `${backdrop('cx="256" cy="462" rx="206" r
 
 export const BUILTIN_ICONS: BuiltinIcon[] = [
   {
+    num: 1,
     id: 'brit-plexi',
     label: 'Britannico anni \u201960 (plexi)',
     svg: head({ cover: '#151414', piping: '#e9e4d6', grille: 'basket', panel: '#d9b44a', panelEdge: '#a8862c', knobs: 'goldcap', nKnobs: 8, plate: '#e9e4d6' }),
   },
   {
+    num: 2,
     id: 'brit-80s',
     label: 'Britannico anni \u201980',
     svg: head({ cover: '#151414', piping: '#d9b44a', grille: 'black', panel: '#d9b44a', panelEdge: '#a8862c', knobs: 'goldcap', nKnobs: 7, plate: '#e9e4d6' }),
   },
   {
+    num: 3,
     id: 'us-blackface',
     label: 'Americano anni \u201960 (blackface)',
     svg: combo({ cover: '#151414', piping: '#d8d8d8', grille: 'silver', panel: '#141414', panelEdge: '#5a5a5a', knobs: 'skirt', nKnobs: 7, plate: '#d8d8d8' }),
   },
   {
+    num: 4,
     id: 'us-tweed',
     label: 'Tweed anni \u201950',
     svg: combo({ cover: 'url(#cover)', coverDefs: TWEED, piping: '#3a2a18', grille: 'oxblood', panel: '#c9ccd0', panelEdge: '#8c9096', knobs: 'chicken', nKnobs: 5 }, 22),
   },
   {
+    num: 5,
     id: 'us-blonde',
     label: 'Blonde anni \u201960',
     svg: head({ cover: 'url(#cover)', coverDefs: BLONDE, piping: '#f2ead6', grille: 'oxblood', panel: '#8a5a3a', panelEdge: '#5e3c26', knobs: 'skirt', nKnobs: 6 }),
   },
   {
+    num: 6,
     id: 'brit-topboost',
     label: 'Britannico top boost',
     svg: combo({ cover: '#1a1918', piping: '#e9e1cc', grille: 'diamond', panel: '#b9764a', panelEdge: '#7f4c2c', knobs: 'chicken', nKnobs: 6 }),
   },
   {
+    num: 7,
     id: 'modern-high-gain',
     label: 'High gain moderno',
     svg: head({
@@ -166,6 +179,7 @@ export const BUILTIN_ICONS: BuiltinIcon[] = [
     }),
   },
   {
+    num: 8,
     id: 'cab-412',
     label: 'Cassa 4×12',
     svg: `${backdrop('cx="256" cy="468" rx="210" ry="28"')}
@@ -177,11 +191,12 @@ export const BUILTIN_ICONS: BuiltinIcon[] = [
         `<circle cx="${x}" cy="${y}" r="74" fill="#6d6555" opacity="0.35"/><circle cx="${x}" cy="${y}" r="24" fill="#5a5345" opacity="0.4"/>`).join('')}
       <rect x="206" y="404" width="100" height="26" rx="5" fill="#e9e4d6"/>`,
   },
-  { id: 'overdrive', label: 'Overdrive', svg: pedal('#34a55f', '#288c50', '#f0f0e6', 'DRIVE', 3) },
-  { id: 'distortion', label: 'Distorsore', svg: pedal('#f08a24', '#cf6f12', '#1c1a19', 'DIST', 3) },
-  { id: 'fuzz', label: 'Fuzz', svg: pedal('#c62f3a', '#a5232d', '#f5ece0', 'FUZZ', 2) },
-  { id: 'boost', label: 'Boost', svg: pedal('#3a7bd5', '#2c62ad', '#f0f4fa', 'BOOST', 1, '#46d26e') },
+  { num: 9, id: 'overdrive', label: 'Overdrive', svg: pedal('#34a55f', '#288c50', '#f0f0e6', 'DRIVE', 3) },
+  { num: 10, id: 'distortion', label: 'Distorsore', svg: pedal('#f08a24', '#cf6f12', '#1c1a19', 'DIST', 3) },
+  { num: 11, id: 'fuzz', label: 'Fuzz', svg: pedal('#c62f3a', '#a5232d', '#f5ece0', 'FUZZ', 2) },
+  { num: 12, id: 'boost', label: 'Boost', svg: pedal('#3a7bd5', '#2c62ad', '#f0f4fa', 'BOOST', 1, '#46d26e') },
   {
+    num: 13,
     id: 'preamp',
     label: 'Preamp rack',
     svg: `${backdrop('cx="256" cy="372" rx="230" ry="24"')}
@@ -195,12 +210,11 @@ export const BUILTIN_ICONS: BuiltinIcon[] = [
   },
 ];
 
-const PREFIX = 'builtin:';
-export const isBuiltin = (image: string) => image.startsWith(PREFIX);
-export const builtinRef = (id: string) => PREFIX + id;
-export const builtinById = (ref: string) => BUILTIN_ICONS.find((i) => PREFIX + i.id === ref);
+/** Pictures by the number the bank and the firmware use. */
+export const iconByNum = (num: number | undefined) => BUILTIN_ICONS.find((i) => i.num === num);
+export const iconById = (id: string | undefined) => BUILTIN_ICONS.find((i) => i.id === id);
 
-/** SVG data URL of a built-in picture, for <img> and for the canvas. */
+/** SVG data URL of a picture, for <img> and for tools/make_icons.py. */
 export const builtinUrl = (icon: BuiltinIcon) =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">${icon.svg}</svg>`,
