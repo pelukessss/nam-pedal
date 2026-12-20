@@ -1,6 +1,7 @@
 // Renders the pedal's screens on a PC, to check layout and gestures without
 // the hardware. Writes one PPM per scenario (320x240, 2x scaled) into the
-// output folder given as the only argument.
+// output folder given as the only argument. Model 1 has a stand-in picture,
+// so the PLAY shots of P01 show it and the others show the text alone.
 //
 //   g++ -std=c++17 -I. -IlibDaisy/src tools/ui_preview.cpp ui.cpp canvas.cpp
 //       fonts.cpp -o /tmp/ui_preview
@@ -20,6 +21,32 @@ static const char* Model(int i)
                                         "Plexi spinto", "High gain moderno"};
     return names[i % 4];
 }
+
+// Stand-in for a model picture: a small amp head on a light backdrop.
+static uint16_t icon[Ui::kIconSize * Ui::kIconSize];
+static void MakeIcon()
+{
+    const int n = Ui::kIconSize;
+    for(int yy = 0; yy < n; yy++)
+        for(int xx = 0; xx < n; xx++)
+        {
+            const int x = xx * 64 / n, y = yy * 64 / n; // drawn on a 64 px grid
+            uint16_t c = Rgb(215 - y, 210 - y, 200 - y);             // backdrop
+            if(x >= 5 && x < 59 && y >= 16 && y < 52) c = Hex(0x1c1a19);   // tolex
+            if(x >= 8 && x < 56 && y >= 19 && y < 37)                   // grille
+                c = (x % 2) ? Hex(0xc4aa78) : Hex(0xaa9164);
+            if(x >= 8 && x < 56 && y >= 39 && y < 49) c = Hex(0xcdb46e);   // panel
+            for(int k = 0; k < 7; k++)                                   // knobs
+            {
+                const int dx = x - (13 + k * 6), dy = y - 44;
+                if(dx * dx + dy * dy <= 4) c = Hex(0xebe1c8);
+            }
+            if(x >= 24 && x < 40 && y >= 11 && y < 16) c = Hex(0x282624);  // handle
+            icon[yy * n + xx] = c;
+        }
+}
+static bool            all_icons = false; // the two-line PLAY shots give every model the picture
+static const uint16_t* Icon(int i) { return (i == 0 || all_icons) ? icon : nullptr; }
 
 static void Save(const Canvas& c, const std::string& path)
 {
@@ -43,7 +70,19 @@ int main(int argc, char** argv)
     Ui                ui;
     uint32_t          now = 1000;
     ui.Init(4, Model, now);
-    ui.SetSystemInfo("0.5", 0);
+    ui.SetSystemInfo("0.7", 0);
+    {
+        // Names at the 24-character limit, on PLAY, Save/Name and the lists.
+        Preset ps[kNumPresets];
+        for(int i = 0; i < kNumPresets; i++)
+            ps[i] = Preset::Default(i, 4);
+        snprintf(ps[0].name, sizeof(ps[0].name), "Crunch britannico 2026 A");
+        snprintf(ps[1].name, sizeof(ps[1].name), "WWWWWWWWWWWWWWWWWWWWWWWW");
+        snprintf(ps[2].name, sizeof(ps[2].name), "Plexi spinto del sabato.");
+        ui.Restore(ps, Globals(), 0);
+    }
+    MakeIcon();
+    ui.SetModelIcons(Icon); // only "Clean americano" (model 1) has a picture
     Meters m;
     m.in  = 0.62f;
     m.out = 0.88f;
@@ -121,5 +160,44 @@ int main(int argc, char** argv)
     shot("20_after_list_load");
     printf("current P%02d, channel %d, active %d, pedal loads %u\n", ui.Current() + 1,
            ui.Channel() + 1, ui.Active(), (unsigned)ui.PedalLoads());
+    // PLAY with the 96 px picture and names of every length: one line at
+    // 30 px, two lines at 24 px split at a space, or with a hyphen; then the
+    // same names without a picture, modified, scrolling and in bypass.
+    {
+        static const char* const names[] = {"Brit Crunch",          "Clean Blues Dlx",
+                                             "MAMMOTH WARHEAD",      "Crunch britannico 2026 A",
+                                             "Fuzzfaceoctavia",      "WWWWWWWWWWWWWWWWWWWWWWWW",
+                                             "Plexi spinto del sabato.", "Spinta"};
+        Preset ps[kNumPresets];
+        for(int i = 0; i < kNumPresets; i++)
+        {
+            ps[i] = Preset::Default(i, 4);
+            snprintf(ps[i].name, sizeof(ps[i].name), "%s", names[i]);
+        }
+        char file[48];
+        for(int pass = 0; pass < 2; pass++)
+        {
+            all_icons = pass == 0;
+            for(int i = 0; i < kNumPresets; i++)
+            {
+                Ui u;
+                u.Init(4, Model, now);
+                u.SetModelIcons(Icon);
+                u.Restore(ps, Globals(), i);
+                ControlEvent e{Control::E3, Gesture::TURN, 0};
+                if(i == 3 || i == 6) // modified
+                    e = {Control::E1, Gesture::TURN, 2}, u.HandleEvent(e, now);
+                if(i == 4 || i == 6) // scrolling
+                    e = {Control::E3, Gesture::TURN, 1}, u.HandleEvent(e, now);
+                if(i == 7) // bypass
+                    e = {Control::FS1, Gesture::PRESS, 0}, u.HandleEvent(e, now);
+                u.Update(now);
+                u.Render(c, m, now);
+                snprintf(file, sizeof(file), "/2%d_play_%s_P%02d.ppm", pass + 1,
+                         pass == 0 ? "icon" : "text", i + 1);
+                Save(c, dir + file);
+            }
+        }
+    }
     return 0;
 }

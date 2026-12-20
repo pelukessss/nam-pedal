@@ -80,6 +80,7 @@ static storage::Record Make(int n)
         r.presets[i] = Preset::Default(i, 4);
     r.presets[0].gain = (int8_t)(n % 40 - 20);
     snprintf(r.presets[1].name, sizeof(r.presets[1].name), "Save %d", n);
+    snprintf(r.presets[2].name, sizeof(r.presets[2].name), "Ventiquattro caratt %04u", (unsigned)n % 10000u);
     for(int i = 0; i < kNumPresets; i++)
         r.model_key[i][0] = r.model_key[i][1] = 0x1000u + (uint32_t)n;
     return r;
@@ -90,27 +91,56 @@ int main()
     storage::Record r;
     CHECK(!storage::Load(r)); // blank flash
 
-    // A version 1 record (step 3, before the model keys) is still read, with
-    // its keys at 0.
+    // Records written by firmware 0.6 and earlier (names of 16 characters)
+    // are still read: version 2 with its keys, version 1 with its keys at 0.
+    for(int version = 1; version <= 2; version++)
     {
-        storage::Record v1 = Make(7);
-        v1.magic           = 0x50334B54;
-        v1.version         = 1;
-        const uint32_t crc_at = offsetof(storage::Record, model_key);
-        v1.size               = (uint16_t)(crc_at + 4);
-        v1.seq                = 1;
+        const storage::Record cur = Make(7);
+        storage::v2::Record   old;
+        memset(static_cast<void*>(&old), 0, sizeof(old));
+        old.magic   = 0x50334B54;
+        old.version = (uint16_t)version;
+        old.seq     = 1;
+        old.glob    = cur.glob;
+        old.current = cur.current;
+        for(int i = 0; i < kNumPresets; i++)
+        {
+            const Preset&        a = cur.presets[i];
+            storage::v2::Preset& b = old.presets[i];
+            snprintf(b.name, sizeof(b.name), "%.16s", a.name);
+            b.color = a.color, b.model[0] = (uint8_t)(i % 4), b.model[1] = a.model[1];
+            b.level_b = a.level_b, b.gain = a.gain, b.volume = a.volume;
+            b.bass = a.bass, b.mid = a.mid, b.treble = a.treble;
+            b.eq_on = a.eq_on, b.gate_on = a.gate_on, b.gate_thr = a.gate_thr;
+            b.gate_att = a.gate_att, b.gate_rel = (uint16_t)(100 + 5 * i);
+            b.gate_hys = a.gate_hys, b.gate_src = a.gate_src, b.in_trim = (int8_t)-i;
+            old.model_key[i][0] = old.model_key[i][1] = 0x1007u;
+        }
+        snprintf(old.presets[2].name, sizeof(old.presets[2].name), "Sedici caratteri");
+        const uint32_t crc_at = version == 2 ? offsetof(storage::v2::Record, crc)
+                                             : offsetof(storage::v2::Record, model_key);
+        old.size = (uint16_t)(crc_at + 4);
         uint8_t bytes[storage::kSlotSize];
         memset(bytes, 0xFF, sizeof(bytes));
-        memcpy(bytes, &v1, crc_at);
+        memcpy(bytes, &old, crc_at);
         const uint32_t crc = Crc32(bytes, crc_at);
         memcpy(bytes + crc_at, &crc, 4);
         const uint32_t base = storage::kBase - flash_raw::kMappedBase;
         memcpy(&sim[base], bytes, sizeof(bytes));
         storage::Record back;
         CHECK(storage::Load(back));
-        CHECK(back.version == 1);
+        CHECK(back.version == version);
         CHECK(strcmp(back.presets[1].name, "Save 7") == 0);
-        CHECK(back.model_key[3][1] == 0);
+        CHECK(strcmp(back.presets[2].name, "Sedici caratteri") == 0);
+        CHECK(back.current == cur.current);
+        for(int i = 0; i < kNumPresets; i++)
+        {
+            CHECK(back.presets[i].model[0] == i % 4);
+            CHECK(back.presets[i].gate_rel == 100 + 5 * i);
+            CHECK(back.presets[i].in_trim == -i);
+            CHECK(back.presets[i].gain == cur.presets[i].gain);
+            CHECK(back.model_key[i][1] == (version == 2 ? 0x1007u : 0u));
+        }
         memset(&sim[base], 0xFF, storage::kSlotSize);
     }
 
@@ -124,8 +154,9 @@ int main()
         CHECK(storage::Load(back));
         CHECK(back.seq == w.seq);
         CHECK(strcmp(back.presets[1].name, w.presets[1].name) == 0);
+        CHECK(strcmp(back.presets[2].name, w.presets[2].name) == 0 && strlen(back.presets[2].name) == 24);
         CHECK(back.current == w.current);
-        CHECK(back.version == 2 && back.model_key[7][1] == w.model_key[7][1]);
+        CHECK(back.version == 3 && back.model_key[7][1] == w.model_key[7][1]);
     }
     printf("%d saves: %d sector erases (expected about %d)\n", kSaves, erases,
            kSaves / 8);

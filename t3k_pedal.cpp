@@ -99,7 +99,10 @@ using namespace t3k_pedal;
 //     u32 magic        0x504D414E "NAMP"
 //     u32 version      2
 //     u32 num_presets
-//     u32 reserved[13]
+//     u32 icon_magic   "ICN2" (0x324E4349) or "ICN1" (0x314E4349) when an
+//                      icon table follows (else 0)
+//     u32 icon_table   offset from bank start to u32 icon_offset[num_presets]
+//     u32 reserved[11]
 //   PresetEntry[num_presets] (64 bytes each):
 //     char name[32]        null-padded ASCII
 //     u32  nam_offset      block 1: offset from bank start to the .namb
@@ -111,6 +114,12 @@ using namespace t3k_pedal;
 //     u32  nam_model_id    TONE3000 model id of block 1 (0 = unknown)
 //     u32  block2_model_id TONE3000 model id of block 2, NAM or IR (0 = unknown)
 //   data blobs (4-byte aligned)
+//   icon table and icons (optional): icon_offset[i] is the offset from bank
+//     start of entry i's RGB565 picture (u16 little-endian, rows top down),
+//     0 = none: 96x96 (18432 bytes) with "ICN2", 64x64 (8192 bytes) with
+//     "ICN1" (firmware 0.7 before the two-line PLAY, scaled up at boot).
+//     Banks without icons leave icon_magic 0; the bank stays version 2, and
+//     older firmware ignores the two words.
 //
 // The model ids are bookkeeping for the companion app (the 'B' serial command
 // below reports them so the app can rebuild its preset state from a plugged-in
@@ -119,6 +128,10 @@ using namespace t3k_pedal;
 static constexpr uint32_t MODEL_BANK_ADDR    = 0x90600000UL;
 static constexpr uint32_t MODEL_BANK_MAGIC   = 0x504D414E; // "NAMP"
 static constexpr uint32_t MODEL_BANK_VERSION = 2;
+// Writable size of the bank region (the bootloader's DFU ends at 0x907BFFFF).
+static constexpr uint32_t MODEL_BANK_SIZE    = 0x1C0000;
+static constexpr uint32_t MODEL_ICON_MAGIC   = 0x324E4349; // "ICN2", 96x96
+static constexpr uint32_t MODEL_ICON1_MAGIC  = 0x314E4349; // "ICN1", 64x64
 
 // Maximum IR length supported.  At 48 kHz: 4096 samples ≈ 85 ms.  Must match
 // DAISYCONVOL_MAX_IR in the Makefile and MAX_IR_TAPS in pack_models.py and the
@@ -130,7 +143,9 @@ struct ModelBankHeader
     uint32_t magic;
     uint32_t version;
     uint32_t num_presets;
-    uint32_t reserved[13];
+    uint32_t icon_magic;
+    uint32_t icon_table;
+    uint32_t reserved[11];
 };
 static_assert(sizeof(ModelBankHeader) == 64,
               "ModelBankHeader must be 64 bytes");
@@ -151,7 +166,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.6";
+static constexpr const char* kFirmwareVersion = "0.7";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -1105,6 +1120,84 @@ static char          model_names[kMaxModels][33];
 static uint32_t      model_keys[kMaxModels]; // preset_io::ModelKey of each entry
 static int           num_models = 0;
 
+// Model pictures for PLAY: copied from QSPI to SDRAM once at boot (288 KB
+// for 16 at 96x96), so drawing them never reads the flash the firmware runs
+// from. 64x64 pictures from an "ICN1" bank are scaled up 1.5x (bilinear).
+static constexpr int kIconSide   = Ui::kIconSize;
+static constexpr int kIconPixels = kIconSide * kIconSide;
+static constexpr int kIcon1Side  = 64;
+static uint16_t DSY_SDRAM_BSS model_icons[kMaxModels][kIconPixels];
+static bool                   model_has_icon[kMaxModels];
+
+// RGB565 little-endian pixel (x, y) of a side x side picture in QSPI.
+static inline uint16_t IconPixel(const uint8_t* src, int side, int x, int y)
+{
+    const uint8_t* q = src + (y * side + x) * 2;
+    return (uint16_t)(q[0] | (q[1] << 8));
+}
+
+static void ScaleIcon(const uint8_t* src, int side, uint16_t* dst)
+{
+    for(int y = 0; y < kIconSide; y++)
+    {
+        // Pixel centres: source position of destination pixel y, in 1/256.
+        int sy = ((2 * y + 1) * side * 256) / (2 * kIconSide) - 128;
+        if(sy < 0)
+            sy = 0;
+        const int y0 = sy >> 8, y1 = y0 + 1 < side ? y0 + 1 : y0, fy = sy & 255;
+        for(int x = 0; x < kIconSide; x++)
+        {
+            int sx = ((2 * x + 1) * side * 256) / (2 * kIconSide) - 128;
+            if(sx < 0)
+                sx = 0;
+            const int x0 = sx >> 8, x1 = x0 + 1 < side ? x0 + 1 : x0, fx = sx & 255;
+            const uint16_t p[4] = {IconPixel(src, side, x0, y0), IconPixel(src, side, x1, y0),
+                                   IconPixel(src, side, x0, y1), IconPixel(src, side, x1, y1)};
+            const int w[4] = {(256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy};
+            int r = 0, g = 0, b = 0;
+            for(int k = 0; k < 4; k++)
+            {
+                r += (p[k] >> 11) * w[k];
+                g += ((p[k] >> 5) & 63) * w[k];
+                b += (p[k] & 31) * w[k];
+            }
+            r = (r + 32768) >> 16, g = (g + 32768) >> 16, b = (b + 32768) >> 16;
+            dst[y * kIconSide + x] = (uint16_t)((r << 11) | (g << 5) | b);
+        }
+    }
+}
+
+static void InitModelIcons()
+{
+    const ModelBankHeader* bank
+        = reinterpret_cast<const ModelBankHeader*>(MODEL_BANK_ADDR);
+    for(int i = 0; i < kMaxModels; i++)
+        model_has_icon[i] = false;
+    const uint32_t table = bank->icon_table;
+    const int      side  = bank->icon_magic == MODEL_ICON_MAGIC    ? kIconSide
+                           : bank->icon_magic == MODEL_ICON1_MAGIC ? kIcon1Side
+                                                                    : 0;
+    if(num_models == 0 || side == 0 || (table & 3) != 0
+       || table < sizeof(ModelBankHeader)
+       || table + bank->num_presets * 4 > MODEL_BANK_SIZE)
+        return;
+    const uint32_t  bytes = (uint32_t)side * side * 2;
+    const uint32_t* offsets
+        = reinterpret_cast<const uint32_t*>(MODEL_BANK_ADDR + table);
+    for(int i = 0; i < num_models; i++)
+    {
+        const uint32_t off = offsets[i];
+        if(off == 0 || (off & 1) != 0 || off + bytes > MODEL_BANK_SIZE)
+            continue;
+        const uint8_t* src = reinterpret_cast<const uint8_t*>(MODEL_BANK_ADDR + off);
+        if(side == kIconSide)
+            memcpy(model_icons[i], src, bytes);
+        else
+            ScaleIcon(src, side, model_icons[i]);
+        model_has_icon[i] = true;
+    }
+}
+
 static void InitModelNames()
 {
     num_models = (int)GetBankNumPresets();
@@ -1118,6 +1211,12 @@ static void InitModelNames()
         model_keys[i]
             = preset_io::ModelKey(entries[i].nam_model_id, entries[i].block2_model_id);
     }
+    InitModelIcons();
+}
+
+static const uint16_t* ModelIconAt(int i)
+{
+    return (i >= 0 && i < num_models && model_has_icon[i]) ? model_icons[i] : nullptr;
 }
 
 static uint32_t ModelKeyAt(int i)
@@ -1311,23 +1410,42 @@ static void ApplySound(Applied& a, uint32_t now)
 // #BEGIN and #END replace them, applied and saved at #END like a Salva
 // (see preset_io.h for the format).
 
+// The preset lines are longer than libDaisy's log buffer (LOGGER_BUFFER, 128
+// bytes, which cuts a line and ends it with "$$"), so they go straight to the
+// USB port. Two buffers in turn: a transfer is accepted only once the one
+// before it is done, so the buffer written next is never still being sent.
+static void PrintRawLine(const char* s)
+{
+    static char buf[2][preset_io::kMaxLine + 64];
+    static int  which = 0;
+    char*       b     = buf[which];
+    which ^= 1;
+    const int n = snprintf(b, sizeof(buf[0]), "%s\r\n", s);
+    const uint32_t t0 = System::GetNow();
+    while(hw.usb_handle.TransmitInternal(reinterpret_cast<uint8_t*>(b), (size_t)n)
+              != UsbHandle::Result::OK
+          && System::GetNow() - t0 < 50) // no host reading: give up
+    {
+    }
+}
+
 static void PrintPresets()
 {
-    char line[preset_io::kMaxLine + 64];
-    hw.PrintLine("T3K-PRESETS-BEGIN");
+    char line[preset_io::kMaxLine + 32];
+    PrintRawLine("T3K-PRESETS-BEGIN");
     preset_io::FormatHeader(line, sizeof(line), ui.Current(), num_models,
                             kFirmwareVersion);
-    hw.PrintLine("%s", line);
+    PrintRawLine(line);
     preset_io::FormatGlobals(line, sizeof(line), ui.Glob());
-    hw.PrintLine("%s", line);
+    PrintRawLine(line);
     for(int i = 0; i < kNumPresets; i++)
     {
         const Preset& p = ui.PresetAt(i);
         preset_io::FormatPreset(line, sizeof(line), i, p, ModelKeyAt(p.model[0]),
                                 ModelKeyAt(p.model[1]));
-        hw.PrintLine("%s", line);
+        PrintRawLine(line);
     }
-    hw.PrintLine("T3K-PRESETS-END");
+    PrintRawLine("T3K-PRESETS-END");
 }
 
 static preset_io::Staging staging;
@@ -1487,6 +1605,7 @@ int main(void)
     // entries.
     InitModelNames();
     ui.Init(num_models, ModelNameAt, System::GetNow());
+    ui.SetModelIcons(ModelIconAt);
     {
         storage::Record rec;
         const bool      found = storage::Load(rec);

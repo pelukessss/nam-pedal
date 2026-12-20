@@ -17,12 +17,17 @@ namespace storage {
 namespace {
 
 constexpr uint32_t kMagic          = 0x50334B54; // "TK3P"
-constexpr uint16_t kVersion        = 2;
+constexpr uint16_t kVersion        = 3;
 
-// Version 1: the same record without model_key.
-constexpr uint16_t kVersion1     = 1;
-constexpr uint32_t kSizeV1       = offsetof(Record, model_key) + sizeof(uint32_t);
-constexpr uint32_t kCrcOffsetV1  = offsetof(Record, model_key);
+// Version 2: names of up to 16 characters (v2::Record). Version 1: the same
+// without model_key.
+constexpr uint16_t kVersion2    = 2;
+constexpr uint16_t kVersion1    = 1;
+constexpr uint32_t kSizeV2      = sizeof(v2::Record);
+constexpr uint32_t kCrcOffsetV2 = offsetof(v2::Record, crc);
+constexpr uint32_t kSizeV1      = offsetof(v2::Record, model_key) + sizeof(uint32_t);
+constexpr uint32_t kCrcOffsetV1 = offsetof(v2::Record, model_key);
+static_assert(kSizeV2 == 384, "v2::Record must keep the layout of firmware 0.6");
 constexpr uint32_t kSlots          = kSize / kSlotSize;
 constexpr uint32_t kSlotsPerSector = flash_raw::kSectorSize / kSlotSize;
 
@@ -53,26 +58,79 @@ uint32_t Crc32(const uint8_t* p, uint32_t n)
     return ~crc;
 }
 
-// A valid record in the slot, of either version, read into out (a version 1
-// record gets its keys at 0).
+// A version 1 or 2 record as a version 3 one.
+void FromV2(const v2::Record& in, bool has_keys, Record& out)
+{
+    memset(static_cast<void*>(&out), 0, sizeof(out));
+    out.magic   = in.magic;
+    out.version = in.version;
+    out.size    = in.size;
+    out.seq     = in.seq;
+    out.glob    = in.glob;
+    out.current = in.current;
+    for(int i = 0; i < kNumPresets; i++)
+    {
+        const v2::Preset& a = in.presets[i];
+        Preset&           b = out.presets[i];
+        memcpy(b.name, a.name, sizeof(a.name));
+        b.name[v2::kNameMax] = '\0';
+        b.color    = a.color;
+        b.model[0] = a.model[0];
+        b.model[1] = a.model[1];
+        b.level_b  = a.level_b;
+        b.gain     = a.gain;
+        b.volume   = a.volume;
+        b.bass     = a.bass;
+        b.mid      = a.mid;
+        b.treble   = a.treble;
+        b.eq_on    = a.eq_on;
+        b.gate_on  = a.gate_on;
+        b.gate_thr = a.gate_thr;
+        b.gate_att = a.gate_att;
+        b.gate_rel = a.gate_rel;
+        b.gate_hys = a.gate_hys;
+        b.gate_src = a.gate_src;
+        b.in_trim  = a.in_trim;
+        if(has_keys)
+        {
+            out.model_key[i][0] = in.model_key[i][0];
+            out.model_key[i][1] = in.model_key[i][1];
+        }
+    }
+}
+
+// A valid record in the slot, of any version, read into out (older versions
+// converted by FromV2).
 bool ReadValid(const uint8_t* slot, Record& out)
 {
-    memcpy(&out, slot, sizeof(out));
-    if(out.magic != kMagic)
+    uint32_t magic;
+    uint16_t version, size;
+    memcpy(&magic, slot, sizeof(magic));
+    memcpy(&version, slot + offsetof(Record, version), sizeof(version));
+    memcpy(&size, slot + offsetof(Record, size), sizeof(size));
+    if(magic != kMagic)
         return false;
-    if(out.version == kVersion && out.size == sizeof(Record))
-        return out.crc == Crc32(slot, offsetof(Record, crc));
-    if(out.version == kVersion1 && out.size == kSizeV1)
+    if(version == kVersion && size == sizeof(Record))
     {
-        uint32_t crc;
-        memcpy(&crc, slot + kCrcOffsetV1, sizeof(crc));
-        if(crc != Crc32(slot, kCrcOffsetV1))
-            return false;
-        memset(out.model_key, 0, sizeof(out.model_key));
-        out.crc = 0;
-        return true;
+        memcpy(&out, slot, sizeof(out));
+        return out.crc == Crc32(slot, offsetof(Record, crc));
     }
-    return false;
+    uint32_t crc_at;
+    if(version == kVersion2 && size == kSizeV2)
+        crc_at = kCrcOffsetV2;
+    else if(version == kVersion1 && size == kSizeV1)
+        crc_at = kCrcOffsetV1;
+    else
+        return false;
+    uint32_t crc;
+    memcpy(&crc, slot + crc_at, sizeof(crc));
+    if(crc != Crc32(slot, crc_at))
+        return false;
+    v2::Record old;
+    memset(static_cast<void*>(&old), 0, sizeof(old));
+    memcpy(&old, slot, crc_at);
+    FromV2(old, version == kVersion2, out);
+    return true;
 }
 
 bool Blank(uint32_t slot)

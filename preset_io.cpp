@@ -139,8 +139,9 @@ uint32_t ModelKey(uint32_t nam_id, uint32_t block2_id)
 int FormatHeader(char* out, int size, int current, int num_models,
                  const char* fw_version)
 {
-    return snprintf(out, size, "version=%d presets=%d current=%d models=%d fw=%s",
-                    kProtocolVersion, kNumPresets, current + 1, num_models, fw_version);
+    return snprintf(out, size, "version=%d presets=%d current=%d models=%d fw=%s namemax=%d",
+                    kProtocolVersion, kNumPresets, current + 1, num_models, fw_version,
+                    kNameMax);
 }
 
 int FormatGlobals(char* out, int size, const Globals& g)

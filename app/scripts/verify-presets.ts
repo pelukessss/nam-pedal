@@ -4,7 +4,7 @@
 //   With it: the '#' lines the app writes are fed to the firmware's ParseLine,
 //   and its dump is parsed back here, so both sides agree field by field.
 import { execFileSync } from 'node:child_process';
-import { modelKey, parsePresetDump, presetWriteLines, defaultPedalPresets, PRESETS_BEGIN, PRESETS_END } from '../src/lib/presets.ts';
+import { modelKey, parsePresetDump, presetWriteLines, defaultPedalPresets, NAME_MAX, NAME_MAX_LEGACY, PRESETS_BEGIN, PRESETS_END } from '../src/lib/presets.ts';
 
 let failures = 0;
 const check = (ok: boolean, what: string) => {
@@ -20,6 +20,12 @@ check(modelKey(0, 0) === 0, 'modelKey(0, 0)');
 
 const data = defaultPedalPresets();
 data.presets[2] = { ...data.presets[2], name: 'Città & Co.', gain: -7, rel: 355, k1: modelKey(10, 0), m1: 3, k2: 0, m2: 1, color: 4 };
+// 24 characters, and the widest value of every field (the longest line).
+data.presets[5] = { ...data.presets[5], name: 'Ventiquattro caratteri X' };
+data.presets[7] = {
+  ...data.presets[7], name: 'WWWWWWWWWWWWWWWWWWWWWWWW', k1: 4294967295, k2: 4294967295, m1: 15, m2: 15,
+  gain: -20, vol: -30, lvl2: -12, trim: -12, bass: -12, mid: -12, treb: -12, thr: -100, att: 200, rel: 500,
+};
 data.globals.ch = 2;
 data.current = 2;
 
@@ -28,7 +34,7 @@ data.current = 2;
 const lines = presetWriteLines(data);
 const dump = [
   PRESETS_BEGIN,
-  'version=1 presets=8 current=3 models=4 fw=0.6',
+  'version=1 presets=8 current=3 models=4 fw=0.7 namemax=24',
   lines[1].replace(/^#G/, 'global'),
   ...lines.slice(2, -1).map((l) => l.replace(/^#P/, 'preset')),
   PRESETS_END,
@@ -36,8 +42,15 @@ const dump = [
 const back = parsePresetDump(dump);
 check(JSON.stringify(back.presets) === JSON.stringify(data.presets), 'presets round trip');
 check(JSON.stringify(back.globals) === JSON.stringify(data.globals), 'globals round trip');
-check(back.current === 2 && back.firmware === '0.6', 'header');
-check(lines.every((l) => l.length < 192), 'line length under kMaxLine');
+check(back.current === 2 && back.firmware === '0.7' && back.nameMax === NAME_MAX, 'header');
+check(back.presets[5].name.length === 24, '24-character name');
+check(lines.every((l) => l.length < 256), `line length under kMaxLine (${Math.max(...lines.map((l) => l.length))})`);
+
+// Firmware 0.6: no namemax, so 16; names are cut to 16 when written to it.
+const old = parsePresetDump(dump.replace(' namemax=24', '').replace('fw=0.7', 'fw=0.6'));
+check(old.nameMax === NAME_MAX_LEGACY, 'firmware 0.6 takes 16');
+const oldLine = presetWriteLines(old)[2 + 5];
+check(oldLine.endsWith(`name=${Buffer.from('Ventiquattro caratteri X'.slice(0, 16).trimEnd(), 'latin1').toString('hex')}`), 'name cut to 16 for firmware 0.6');
 check(lines.every((l) => /^[\x20-\x7e]*$/.test(l)), 'ASCII only on the wire');
 
 const cli = process.argv[2];

@@ -851,6 +851,79 @@ const Font& NameFont(const char* s, int w, const Font& big)
     return kDisplay17;
 }
 
+// Width of the first n bytes of s, plus an optional trailing hyphen.
+int PrefixWidth(const char* s, int n, const Font& f, bool hyphen)
+{
+    char tmp[kNameMax + 8];
+    if(n > (int)sizeof(tmp) - 2)
+        n = sizeof(tmp) - 2;
+    memcpy(tmp, s, n);
+    if(hyphen)
+        tmp[n++] = '-';
+    tmp[n] = '\0';
+    return Canvas::TextWidth(tmp, f);
+}
+
+// The preset name on PLAY: one line at 30 px if it fits, otherwise two lines
+// at 24 px (then 17 px) split at the space that balances them best, otherwise
+// split inside a word with a hyphen. Splits only in the first max_split bytes,
+// so a trailing " *" stays with the name. Line 1 is s[0, end1) (plus "-" when
+// hyphen), line 2 starts at s[start2]; lines == 1 leaves them unused.
+struct NameLines
+{
+    const Font* font;
+    int         lead; // baseline to baseline
+    int         lines;
+    int         end1, start2;
+    bool        hyphen;
+    int         Height() const { return lead * (lines - 1) + font->height; }
+};
+
+NameLines LayoutName(const char* s, int w, int max_split)
+{
+    const int len = (int)strlen(s);
+    if(Canvas::TextWidth(s, kDisplay30) <= w)
+        return {&kDisplay30, 36, 1, len, len, false};
+    const Font* fonts[2] = {&kDisplay24, &kDisplay17};
+    const int   leads[2] = {27, 20};
+    for(int fi = 0; fi < 2; fi++)
+    {
+        const Font& f    = *fonts[fi];
+        int         best = -1, best_w = 0;
+        bool        hyph = false;
+        for(int k = 1; k < max_split && k < len - 1; k++)
+            if(s[k] == ' ')
+            {
+                const int a = PrefixWidth(s, k, f, false), b = Canvas::TextWidth(s + k + 1, f);
+                const int m = a > b ? a : b;
+                if(a <= w && b <= w && (best < 0 || m < best_w))
+                    best = k, best_w = m;
+            }
+        if(best < 0)
+            for(int k = 2; k < max_split && k < len - 1; k++)
+            {
+                if(s[k - 1] == ' ' || s[k] == ' ')
+                    continue;
+                const int a = PrefixWidth(s, k, f, true), b = Canvas::TextWidth(s + k, f);
+                const int m = a > b ? a : b;
+                if(a <= w && b <= w && (best < 0 || m < best_w))
+                    best = k, best_w = m, hyph = true;
+            }
+        if(best >= 0)
+            return {&f, leads[fi], 2, best, hyph ? best : best + 1, hyph};
+    }
+    return {&kDisplay17, 20, 1, len, len, false};
+}
+
+// First of the texts that fits in w (the last one is clipped by TextIn).
+const char* Fitting(const char* const* texts, int n, int w, const Font& f)
+{
+    for(int i = 0; i < n - 1; i++)
+        if(Canvas::TextWidth(texts[i], f) <= w)
+            return texts[i];
+    return texts[n - 1];
+}
+
 } // namespace
 
 void Ui::Render(Canvas& c, const Meters& m, uint32_t now) const
@@ -892,14 +965,7 @@ void Ui::RenderPlay(Canvas& c, const Meters& m) const
     const uint16_t nc = active_ ? kPresetColors[p.color % kNumColors] : kOffName;
     char           buf[64];
 
-    // Top row: code, state, channel badge (18 px tall).
     const int row_h = kSans12B.height + 6;
-    Code(buf, cur_);
-    const int cw = c.Text(kPad, kTop + (row_h - kMono15.height) / 2, buf, kMono15, pc);
-    const int bw = Badge(c, Canvas::kWidth - kPad, kTop, channel_ ? "CH 2" : "CH 1", kSans12B,
-                         channel_ ? kAmber : kGreen);
-    c.TextIn(kPad + cw + 8, kTop + (row_h - kSans11.height) / 2, kInnerW - cw - 16 - bw,
-             active_ ? "Effetto attivo" : "Bypass", kSans11, kDim);
 
     // Bottom up: tiles, then the two meters.
     const int tile_h = 6 + kSans9B.height + kSans11.height + kMono16.height + 3 + 4 + 6;
@@ -907,37 +973,111 @@ void Ui::RenderPlay(Canvas& c, const Meters& m) const
     const int out_y  = tile_y - 6 - kSans10.height;
     const int in_y   = out_y - 3 - kSans10.height;
 
-    // Centre, between the top row and the meters: name, model, scroll line.
-    snprintf(buf, sizeof(buf), "%s%s", p.name, modified_ ? " *" : "");
-    const Font& nf    = NameFont(buf, kInnerW, kDisplay30);
-    const int   blk_h = nf.height + 4 + kSans13.height + 4 + kSans11.height;
-    const int   top   = kTop + row_h + 6;
-    const int   y0    = top + ((in_y - 6 - top) - blk_h) / 2;
-    c.TextIn(kPad, y0, kInnerW, buf, nf, nc, Align::CENTER);
-    snprintf(buf, sizeof(buf), "%s%s", ModelName(p.model[channel_]), active_ ? "" : " " DOT " in bypass");
-    c.TextIn(kPad, y0 + nf.height + 4, kInnerW, buf, kSans13, kSub, Align::CENTER);
-    const int y_line = y0 + nf.height + 4 + kSans13.height + 4;
+    // With a model picture (96 px, left): code, badge, name on up to two
+    // lines and model beside it, no status row. Without: status row on top,
+    // text centred below it.
+    const uint16_t* icon     = model_icon_ ? model_icon_(p.model[channel_]) : nullptr;
+    const int       area_top = icon ? kTop : kTop + row_h + 6;
+    const int       area_h   = in_y - 6 - area_top;
+    const int       icon_y   = area_top + (area_h - kIconSize) / 2;
+    const int       tx       = icon ? kPad + kIconSize + 14 : kPad;
+    const int       tw       = icon ? kInnerW - kIconSize - 14 : kInnerW;
+    const Align     ta       = icon ? Align::LEFT : Align::CENTER;
+    const char*     channel  = channel_ ? "CH 2" : "CH 1";
+    const uint16_t  ch_col   = channel_ ? kAmber : kGreen;
+    if(!icon)
+    {
+        Code(buf, cur_);
+        const int cw = c.Text(kPad, kTop + (row_h - kMono15.height) / 2, buf, kMono15, pc);
+        const int bw = Badge(c, Canvas::kWidth - kPad, kTop, channel, kSans12B, ch_col);
+        c.TextIn(kPad + cw + 8, kTop + (row_h - kSans11.height) / 2, kInnerW - cw - 16 - bw,
+                 active_ ? "Effetto attivo" : "Bypass", kSans11, kDim);
+    }
+
+    // Amber hint while scrolling or after an edit, under the model; when the
+    // name takes two lines there is no room, so it takes the model's place.
+    char        hint_buf[64];
+    const char* hint = nullptr;
     if(browse_ >= 0)
     {
         char code[8];
         Code(code, browse_);
-        snprintf(buf, sizeof(buf), "\x10 %s %s " DOT " premi E3 per caricare", code, presets_[browse_].name);
-        c.TextIn(kPad, y_line, kInnerW, buf, kSans11, kAmber, Align::CENTER);
+        char long_hint[64];
+        snprintf(long_hint, sizeof(long_hint), "\x10 %s %s " DOT " premi E3 per caricare", code,
+                 presets_[browse_].name);
+        snprintf(hint_buf, sizeof(hint_buf), "\x10 %s %s " DOT " E3", code, presets_[browse_].name);
+        if(Canvas::TextWidth(long_hint, kSans11) <= tw)
+            memcpy(hint_buf, long_hint, sizeof(hint_buf));
+        hint = hint_buf;
     }
     else if(modified_)
-        c.TextIn(kPad, y_line, kInnerW, "Modificato " DOT " tieni premuto E1 per salvare", kSans11,
-                 kAmber, Align::CENTER);
+    {
+        static const char* const texts[] = {"Modificato " DOT " tieni premuto E1 per salvare",
+                                            "Modificato " DOT " tieni E1 per salvare",
+                                            "Modificato " DOT " tieni E1"};
+        hint = Fitting(texts, 3, tw, kSans11);
+    }
+
+    snprintf(buf, sizeof(buf), "%s%s", p.name, modified_ ? " *" : "");
+    const NameLines nl     = LayoutName(buf, tw, (int)strlen(p.name));
+    const int       head_h = icon ? row_h + 3 : 0;
+    int             blk_h  = head_h + nl.Height() + 3 + kSans13.height;
+    bool            hint_in_model = false;
+    if(hint)
+    {
+        if(blk_h + 4 + kSans11.height <= area_h)
+            blk_h += 4 + kSans11.height;
+        else
+            hint_in_model = true;
+    }
+    int y = icon ? icon_y + (kIconSize - blk_h) / 2 : area_top + (area_h - blk_h) / 2;
+    if(y < area_top)
+        y = area_top;
+
+    if(icon)
+    {
+        c.Image(kPad, icon_y, kIconSize, kIconSize, icon, 8, !active_);
+        Code(buf, cur_);
+        c.Text(tx, y + (row_h - kMono15.height) / 2, buf, kMono15, pc);
+        Badge(c, Canvas::kWidth - kPad, y, channel, kSans12B, ch_col);
+        snprintf(buf, sizeof(buf), "%s%s", p.name, modified_ ? " *" : "");
+        y += head_h;
+    }
+    if(nl.lines == 1)
+        c.TextIn(tx, y, tw, buf, *nl.font, nc, ta);
+    else
+    {
+        char line[kNameMax + 8];
+        int  n = nl.end1 < (int)sizeof(line) - 2 ? nl.end1 : (int)sizeof(line) - 2;
+        memcpy(line, buf, n);
+        if(nl.hyphen)
+            line[n++] = '-';
+        line[n] = '\0';
+        c.TextIn(tx, y, tw, line, *nl.font, nc, ta);
+        c.TextIn(tx, y + nl.lead, tw, buf + nl.start2, *nl.font, nc, ta);
+    }
+    y += nl.Height() + 3;
+    if(hint_in_model)
+        c.TextIn(tx, y + (kSans13.height - kSans11.height) / 2, tw, hint, kSans11, kAmber, ta);
+    else
+    {
+        snprintf(buf, sizeof(buf), "%s%s", ModelName(p.model[channel_]),
+                 active_ ? "" : " " DOT " in bypass");
+        c.TextIn(tx, y, tw, buf, kSans13, kSub, ta);
+        if(hint)
+            c.TextIn(tx, y + kSans13.height + 4, tw, hint, kSans11, kAmber, ta);
+    }
 
     // Meters: OUT shows the input in bypass.
     MeterRow(c, in_y, 5, "IN", m.in);
     MeterRow(c, out_y, 5, "OUT", active_ ? m.out : m.in);
 
     // Three tiles, one per encoder.
-    const int tw = (kInnerW - 12) / 3;
+    const int tile_w = (kInnerW - 12) / 3;
     for(int i = 0; i < 3; i++)
     {
-        const int x = kPad + i * (tw + 6);
-        c.FillRoundRect(x, tile_y, tw, tile_h, 6, kTile);
+        const int x = kPad + i * (tile_w + 6);
+        c.FillRoundRect(x, tile_y, tile_w, tile_h, 6, kTile);
         const char* label;
         char        tag[16];
         char        val[24];
@@ -971,9 +1111,9 @@ void Ui::RenderPlay(Canvas& c, const Meters& m) const
         y += kSans9B.height;
         c.Text(x + 7, y, label, kSans11, kLabel);
         y += kSans11.height;
-        c.TextIn(x + 7, y, tw - 14, val, kMono16, kText);
+        c.TextIn(x + 7, y, tile_w - 14, val, kMono16, kText);
         y += kMono16.height + 3;
-        Bar(c, x + 7, y, tw - 14, frac, kGreen);
+        Bar(c, x + 7, y, tile_w - 14, frac, kGreen);
     }
 }
 
@@ -991,17 +1131,19 @@ void Ui::RenderPage(Canvas& c, const Meters& m) const
 
     if(screen_ == Screen::NAME)
     {
-        // The name, with the character under the cursor highlighted.
-        const int h  = kMono20.height + 16;
+        // The name, with the character under the cursor highlighted. 18 px:
+        // the 24 cells (11 px each) fit the inner width.
+        const Font& f  = kMono18;
+        const int   h  = f.height + 16;
         c.FillRoundRect(kPad, y, kInnerW, h, 6, kTile);
-        const int cw = kMono20.glyphs[0].advance; // monospaced
-        const int x0 = kPad + 10;
+        const int cw = f.glyphs[0].advance; // monospaced
+        const int x0 = kPad + (kInnerW - kNameMax * cw) / 2;
         for(int i = 0; i < kNameMax; i++)
         {
             const char ch[2] = {name_buf_[i], 0};
             if(i == name_cur_)
-                c.FillRect(x0 + i * cw, y + 8, cw, kMono20.height, kAmber);
-            c.Text(x0 + i * cw, y + 8, ch, kMono20, i == name_cur_ ? kBg : Hex(0xe8efe9));
+                c.FillRect(x0 + i * cw, y + 8, cw, f.height, kAmber);
+            c.Text(x0 + i * cw, y + 8, ch, f, i == name_cur_ ? kBg : Hex(0xe8efe9));
         }
         y += h + 8;
     }

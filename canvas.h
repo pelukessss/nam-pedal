@@ -72,6 +72,10 @@ class Canvas
     // Outline of the given thickness, drawn inside the rectangle.
     void Frame(int x, int y, int w, int h, int t, uint16_t color);
 
+    // A w x h RGB565 picture (rows top down) with corners rounded to r;
+    // dim draws it grey and dark, for bypass.
+    void Image(int x, int y, int w, int h, const uint16_t* px, int r, bool dim);
+
     // One line of text, top of the line box at y, transparent background.
     // Returns the width drawn.
     int Text(int x, int y, const char* s, const Font& f, uint16_t color);
