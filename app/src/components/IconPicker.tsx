@@ -1,7 +1,7 @@
 // Picture of a library entry for the pedal's PLAY screen (lib/icon.ts): by
 // default the TONE3000 tone's picture, or one of the app's own (builtinIcons),
 // or one from the computer, or none.
-// The preview is the 64x64 picture the pedal will get.
+// The preview is the 96x96 picture the pedal will get.
 import { useEffect, useState } from 'react';
 import { ImageOff, ImagePlus, RotateCcw } from 'lucide-react';
 import type { Preset } from '../lib/flash';
@@ -60,7 +60,7 @@ export function IconPicker({ preset, onChange, onError }: Props) {
 
   return (
     <div className="param icon-field">
-      <span className="label">Immagine sul pedale (schermata PLAY, 64×64)</span>
+      <span className="label">Immagine sul pedale (schermata PLAY, 96×96)</span>
       <div className="icon-row">
         {preview ? <img className="icon-preview" src={preview} alt="" /> : <div className="icon-preview empty" />}
         <div className="icon-side">

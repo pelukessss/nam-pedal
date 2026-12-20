@@ -8,8 +8,8 @@
 //                        u32 ir_offset,   u32 ir_num_samples (block 2: cab IR, or 0)
 //                        u32 nam_model_id, u32 block2_model_id (TONE3000 model ids, 0 = unknown)
 //   Blobs: raw .namb bytes and IR float32[], each 4-byte aligned.
-//   Pictures (optional): header word 3 = "ICN1", word 4 = offset of a table of
-//   u32 picture offsets, one per entry (0 = none); each picture is 64x64
+//   Pictures (optional): header word 3 = "ICN2", word 4 = offset of a table of
+//   u32 picture offsets, one per entry (0 = none); each picture is 96x96
 //   RGB565 (icon.ts). Older firmware ignores the two words.
 // Offsets are absolute from bank start.  nam2 and ir are mutually exclusive.
 // The model ids let "Sync from pedal" rebuild the app's preset state from
@@ -21,7 +21,7 @@ export const BANK_VERSION = 2;
 export const HEADER_SIZE = 64;
 export const ENTRY_SIZE = 64;
 export const MAX_IR_TAPS = 4096; // must match kMaxIrLen in t3k_pedal.cpp
-export const ICON_MAGIC = 0x314e4349; // "ICN1"
+export const ICON_MAGIC = 0x324e4349; // "ICN2": 96x96 (firmware reads "ICN1" 64x64 too)
 
 // QSPI flash: bank lives at 0x90600000. The Daisy bootloader's writable QSPI
 // region ends at 0x907BFFFF (layout "@Flash /0x90000000/64*4Kg/0x90040000/
@@ -36,7 +36,7 @@ export interface BankPreset {
   ir: Float32Array | null; // ...or cab IR
   namModelId?: number; // TONE3000 model id of block 1 (0 / absent = unknown)
   block2ModelId?: number; // TONE3000 model id of block 2, NAM or IR
-  icon?: Uint8Array | null; // 64x64 RGB565 picture for PLAY (icon.ts)
+  icon?: Uint8Array | null; // 96x96 RGB565 picture for PLAY (icon.ts)
 }
 
 const align4 = (n: number) => (n + 3) & ~3;

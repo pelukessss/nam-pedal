@@ -25,7 +25,7 @@ Usage:
 
   A picture for the pedal's PLAY screen can follow the spec as `#image`
   (e.g. "Plexi:plexi.nam:cab.wav#plexi.jpg"): it is cropped to a square,
-  scaled to 64x64 and stored as RGB565 (needs Pillow: pip install pillow).
+  scaled to 96x96 and stored as RGB565 (needs Pillow: pip install pillow).
 
   A file may carry its TONE3000 model id as `path@ID` (e.g. amp.nam@476289).
   The id is stored in the bank so the companion app's "Sync from pedal" can
@@ -76,8 +76,8 @@ HEADER_SIZE  = 64          # bytes
 ENTRY_SIZE   = 64          # name(32) + nam offset/size + nam2 offset/size + ir offset/num_samples + 2 model ids
 NAMB_MAGIC   = 0x4E414D42  # "NAMB"
 MAX_IR_TAPS  = 4096        # must match kMaxIrLen in t3k_pedal.cpp
-ICON_MAGIC   = 0x314E4349  # "ICN1": header word 3, an icon table follows
-ICON_SIZE    = 64          # must match Ui::kIconSize in ui.h
+ICON_MAGIC   = 0x324E4349  # "ICN2": header word 3, a table of 96x96 icons follows
+ICON_SIZE    = 96          # must match Ui::kIconSize in ui.h
 
 
 # ── WAV reader ────────────────────────────────────────────────────────────
@@ -335,7 +335,7 @@ def read_model(path, slim_factor=0.0):
 # ── Model pictures ────────────────────────────────────────────────────────
 
 def read_icon(path):
-    """Image file -> 64x64 RGB565 little-endian bytes (centre square crop)."""
+    """Image file -> 96x96 RGB565 little-endian bytes (centre square crop)."""
     try:
         from PIL import Image
     except ImportError:
@@ -362,7 +362,7 @@ def build_bank(presets, icons=None):
                       nam_model_id: int, block2_model_id: int)
              namb2 (second capture) and ir are mutually exclusive.  The model
              ids are TONE3000 ids for the app's "Sync from pedal" (0 = unknown).
-    icons:   optional list, one per preset, of 64x64 RGB565 bytes or None.
+    icons:   optional list, one per preset, of 96x96 RGB565 bytes or None.
              When any is given the header points (words 3-4) to a table of
              icon offsets after the blobs.
     Returns: bytes
@@ -435,7 +435,7 @@ def list_bank(path):
         sys.exit(f'error: bank version {version}, this tool reads version {BANK_VERSION}')
     print(f'Preset bank v{version}: {n} preset(s), {len(raw)} bytes total')
     icon_magic, icon_table = struct.unpack_from('<II', raw, 12)
-    has_icon = lambda i: (icon_magic == ICON_MAGIC
+    has_icon = lambda i: (icon_magic in (ICON_MAGIC, 0x314E4349)  # ICN2, or ICN1 (64x64)
                           and struct.unpack_from('<I', raw, icon_table + 4 * i)[0] != 0)
     model = lambda mid: f' (model {mid})' if mid else ''
     for i in range(n):

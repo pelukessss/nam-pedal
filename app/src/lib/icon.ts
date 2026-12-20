@@ -1,4 +1,4 @@
-// Model pictures for the pedal's PLAY screen: 64x64 RGB565, shown beside the
+// Model pictures for the pedal's PLAY screen: 96x96 RGB565, shown beside the
 // preset name (ui.cpp RenderPlay). Made in the browser: the picture is
 // cropped to its centre square, scaled down on a canvas and packed into the
 // bank (bank.ts, icon table) with the models.
@@ -12,7 +12,7 @@
 import type { Preset } from './flash';
 import { builtinById, builtinUrl, isBuiltin } from './builtinIcons';
 
-export const ICON_SIZE = 64; // must match Ui::kIconSize in ui.h
+export const ICON_SIZE = 96; // must match Ui::kIconSize in ui.h
 
 /** Where the entry's picture comes from, or null for none. */
 export function iconSource(p: Preset): string | null {
@@ -36,7 +36,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** The picture cropped to its centre square and scaled to 64x64. */
+/** The picture cropped to its centre square and scaled to 96x96. */
 async function drawIcon(src: string | Blob): Promise<HTMLCanvasElement> {
   const url = typeof src === 'string' ? src : URL.createObjectURL(src);
   try {
@@ -58,7 +58,7 @@ async function drawIcon(src: string | Blob): Promise<HTMLCanvasElement> {
 /** A picture from the computer, ready to store with the entry. */
 export const fileToIcon = async (file: Blob): Promise<string> => (await drawIcon(file)).toDataURL('image/png');
 
-/** 64x64 PNG data URL of the entry's picture as the pedal will show it, or null. */
+/** 96x96 PNG data URL of the entry's picture as the pedal will show it, or null. */
 export async function iconPreview(p: Preset): Promise<string | null> {
   const src = iconSource(p);
   return src ? (await drawIcon(src)).toDataURL('image/png') : null;

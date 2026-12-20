@@ -81,9 +81,10 @@ class Ui
 {
   public:
     using ModelNameFn = const char* (*)(int index);
-    // 64x64 RGB565 picture of a model, or nullptr when it has none.
+    // kIconSize x kIconSize RGB565 picture of a model, or nullptr when it
+    // has none. 96 px: PLAY puts the code, badge and a two-line name beside it.
     using ModelIconFn = const uint16_t* (*)(int index);
-    static constexpr int kIconSize = 64;
+    static constexpr int kIconSize = 96;
 
     // Presets start at their defaults; step 3 will load them from flash.
     void Init(int num_models, ModelNameFn model_name, uint32_t now);

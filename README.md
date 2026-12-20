@@ -26,11 +26,16 @@
 > firmware 0.6. Le righe dei preset escono direttamente sulla USB, perché il buffer del log di libDaisy (128 byte)
 > le tagliava.
 >
-> **Immagini dei modelli (firmware 0.7).** Il banco può portare una foto 64×64 RGB565 per modello: tabella
-> indicata dalle parole 3-4 dell'intestazione ("ICN1" e offset), il banco resta alla versione 2 e i firmware
-> precedenti la ignorano. All'avvio il firmware copia le foto in SDRAM (128 KB per 16 modelli) e le disegna in
-> PLAY a sinistra del nome, grigie in bypass. Le scrive l'app, oppure `pack_models.py` con
-> `NOME:modello.nam#foto.jpg` (serve Pillow).
+> **Immagini dei modelli e PLAY su due righe (firmware 0.7).** Il banco può portare una foto 96×96 RGB565 per
+> modello (18 KB): tabella indicata dalle parole 3-4 dell'intestazione ("ICN2" e offset), il banco resta alla
+> versione 2 e i firmware precedenti la ignorano; un banco "ICN1" con foto 64×64 si legge ancora e la foto viene
+> ingrandita 1,5× all'avvio. Il firmware copia le foto in SDRAM (288 KB per 16 modelli) e in PLAY mette la foto a
+> sinistra e, accanto, codice, badge del canale, nome e modello, senza la riga di stato. Il nome sta su una riga
+> a 30 px se ci entra, altrimenti su due righe a 24 px (poi 17 px) divise allo spazio più equilibrato, o con un
+> trattino dentro la parola; la riga ambra di scorrimento o di modifica prende il posto del modello quando il
+> nome usa due righe. Senza foto la schermata resta centrata con la riga di stato, con lo stesso nome su due
+> righe. Le foto le scrive l'app, oppure `pack_models.py` con `NOME:modello.nam#foto.jpg` (serve Pillow). Prova al
+> computer: `tools/ui_preview.cpp` (schermate `21_*` con foto, `22_*` senza).
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs
 [Neural Amp Modeler A2](https://www.tone3000.com/blog/introducing-neural-amp-modeler-nam-architecture-2-a2)

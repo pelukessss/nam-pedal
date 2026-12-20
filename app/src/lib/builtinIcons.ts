@@ -1,5 +1,5 @@
 // Built-in pictures for library entries, drawn as SVG in the style of the
-// pedal's mockup: gear on a light studio backdrop, readable at 64x64. The amps
+// pedal's mockup: gear on a light studio backdrop, readable at 96x96. The amps
 // recall the classic styles by covering, grille cloth, panel and knobs only:
 // no makers' names or logos. An entry
 // stores `builtin:<id>` in its `image` (icon.ts), so backups stay small.
