@@ -43,9 +43,51 @@ struct Record
 };
 static_assert(sizeof(Record) <= kSlotSize, "Record must fit a slot");
 
+// Versions 1 and 2 kept names of up to 16 characters (version 3: kNameMax,
+// 24). Their layout, so Load can still read them; the next Save writes
+// version 3.
+namespace v2 {
+constexpr int kNameMax = 16;
+
+struct Preset
+{
+    char     name[kNameMax + 1];
+    uint8_t  color;
+    uint8_t  model[2];
+    int8_t   level_b;
+    int8_t   gain;
+    int8_t   volume;
+    int8_t   bass, mid, treble;
+    bool     eq_on;
+    bool     gate_on;
+    int8_t   gate_thr;
+    uint8_t  gate_att;
+    uint16_t gate_rel;
+    uint8_t  gate_hys;
+    uint8_t  gate_src;
+    int8_t   in_trim;
+};
+
+struct Record
+{
+    uint32_t magic;
+    uint16_t version;
+    uint16_t size;
+    uint32_t seq;
+    Globals  glob;
+    uint8_t  current;
+    uint8_t  reserved[3];
+    Preset   presets[kNumPresets];
+    uint32_t model_key[kNumPresets][2]; // version 2 only
+    uint32_t crc;
+};
+} // namespace v2
+
 // Scans the log. Returns true and fills out with the newest valid record;
 // false when there is none (first boot, or after an erase), leaving out alone.
-// A version 1 record (before the model keys) is read with its keys at 0.
+// Older records are converted: version 2 (names of 16 characters) as is,
+// version 1 (also before the model keys) with its keys at 0. out.version
+// keeps the version read.
 bool Load(Record& out);
 
 // Writes rec (seq and crc are filled in) to the next slot. The caller must

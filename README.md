@@ -15,8 +15,16 @@
 >
 > **Companion app (firmware 0.6).** L'app in `app/` carica la libreria dei modelli (fino a 16) e legge e scrive
 > gli 8 preset via USB: comandi seriali `'P'` e righe `#BEGIN`/`#G`/`#P`/`#END` (`preset_io.*`, prova al computer
-> in `tools/preset_io_test.cpp`). I preset salvano la chiave dei modelli (registro in flash versione 2, che legge
-> anche la versione 1), così riordinare la libreria non li sposta. Vedi [`app/README.md`](app/README.md).
+> in `tools/preset_io_test.cpp`). I preset salvano la chiave dei modelli, così riordinare la libreria non li
+> sposta. Vedi [`app/README.md`](app/README.md).
+>
+> **Nomi fino a 24 caratteri (firmware 0.7).** Il nome del preset passa da 16 a 24 caratteri (`kNameMax` in
+> `ui.h`), per la schermata PLAY con il nome su due righe. Il registro in flash passa alla versione 3 (448 byte
+> su 512 per slot); il firmware legge ancora le versioni 1 e 2 e le riscrive come 3 al primo salvataggio. Tornare
+> al firmware 0.6 dopo un salvataggio con lo 0.7 non ritrova le ultime modifiche. Via USB l'intestazione del
+> dump dice `namemax=24` e le righe `#P` arrivano a 256 caratteri; l'app limita i nomi a 16 se legge da un
+> firmware 0.6. Le righe dei preset escono direttamente sulla USB, perché il buffer del log di libDaisy (128 byte)
+> le tagliava.
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs
 [Neural Amp Modeler A2](https://www.tone3000.com/blog/introducing-neural-amp-modeler-nam-architecture-2-a2)

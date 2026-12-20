@@ -147,9 +147,14 @@ export function PedalPresets({ data, models, busy, libraryOnPedal, onChange, onR
                       <input
                         className="input"
                         value={p.name}
-                        maxLength={NAME_MAX}
-                        onChange={(e) => setPreset(i, { name: cleanName(e.target.value) })}
+                        maxLength={data.nameMax}
+                        onChange={(e) => setPreset(i, { name: cleanName(e.target.value, data.nameMax) })}
                         aria-label="Nome"
+                        title={
+                          data.nameMax < NAME_MAX
+                            ? `Massimo ${data.nameMax} caratteri: il firmware ${data.firmware} non ne accetta di più (dal firmware 0.7 sono ${NAME_MAX})`
+                            : `Massimo ${data.nameMax} caratteri`
+                        }
                       />
                     </span>
                   </td>

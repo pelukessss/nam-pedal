@@ -5,7 +5,7 @@
 //
 //   'P'  (single byte) prints the presets:
 //          T3K-PRESETS-BEGIN
-//          version=1 presets=8 current=3 models=5 fw=0.6
+//          version=1 presets=8 current=3 models=5 fw=0.7 namemax=24
 //          global master=0 incal=0 bright=80 byp=0 ch=2 ccb=80 ccc=81 pc=1 out=1
 //          preset n=1 color=0 m1=0 m2=3 k1=12345 k2=678 lvl2=0 gain=0 vol=0 ...
 //            ... name=4372756e6368   (name last, Latin-1 bytes in hex)
@@ -17,6 +17,9 @@
 //          #P n=1 ...    (fields as in "preset", n required, others optional)
 //          #END                    apply and save; answers T3K-WRITE-OK or
 //                                  T3K-WRITE-ERR <reason>
+//
+// namemax (firmware 0.7) is the longest name the pedal takes; without it
+// (firmware 0.6) it is 16. A longer name is refused (T3K-WRITE-ERR).
 //
 // A preset names its models by key (k1, k2: ModelKey of the bank entry) and
 // by index (m1, m2, 0-based). The key wins when an entry of the bank has
@@ -31,7 +34,7 @@ namespace t3k_pedal {
 namespace preset_io {
 
 constexpr int kProtocolVersion = 1;
-constexpr int kMaxLine         = 192;
+constexpr int kMaxLine         = 256; // a full #P line with a 24-character name is 219
 
 // Identity of a bank entry from its two TONE3000 (or app-made local) ids;
 // 0 when both are 0 (an entry packed without ids). FNV-1a over the 8 bytes,

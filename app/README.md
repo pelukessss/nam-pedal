@@ -10,7 +10,7 @@ passano dalla seriale USB (firmware 0.6 o successivo).
   DFU dell'app originale. I preset ritrovano i loro modelli per chiave (i due id del modello, TONE3000 o
   locali), quindi riordinare la libreria non li sposta.
 - **Leggi dal pedale.** Comando `'B'` per la libreria e `'P'` per preset e impostazioni globali.
-- **Preset del pedale.** Nome, colore, modello CH 1 e CH 2, gain, volume, EQ, gate, ingresso e impostazioni
+- **Preset del pedale.** Nome (fino a 24 caratteri; 16 se il pedale ha il firmware 0.6), colore, modello CH 1 e CH 2, gain, volume, EQ, gate, ingresso e impostazioni
   globali; **Scrivi preset sul pedale** manda righe `#BEGIN` / `#G` / `#P` / `#END` (formato in
   `preset_io.h` e `src/lib/presets.ts`), che il pedale applica come un Salva.
 - **Backup** su file JSON (libreria, preset, impostazioni e file locali) e **mappa MIDI** per la Helix.

@@ -43,7 +43,17 @@ int main(int argc, char** argv)
     Ui                ui;
     uint32_t          now = 1000;
     ui.Init(4, Model, now);
-    ui.SetSystemInfo("0.5", 0);
+    ui.SetSystemInfo("0.7", 0);
+    {
+        // Names at the 24-character limit, on PLAY, Save/Name and the lists.
+        Preset ps[kNumPresets];
+        for(int i = 0; i < kNumPresets; i++)
+            ps[i] = Preset::Default(i, 4);
+        snprintf(ps[0].name, sizeof(ps[0].name), "Crunch britannico 2026 A");
+        snprintf(ps[1].name, sizeof(ps[1].name), "WWWWWWWWWWWWWWWWWWWWWWWW");
+        snprintf(ps[2].name, sizeof(ps[2].name), "Plexi spinto del sabato.");
+        ui.Restore(ps, Globals(), 0);
+    }
     Meters m;
     m.in  = 0.62f;
     m.out = 0.88f;

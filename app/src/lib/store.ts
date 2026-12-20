@@ -7,7 +7,7 @@
 import type { NamBlock, Preset } from './flash';
 import { MAX_MODELS } from './flash';
 import type { PedalPresets } from './presets';
-import { NUM_PEDAL_PRESETS, defaultPedalPresets, defaultPreset } from './presets';
+import { NAME_MAX, NAME_MAX_LEGACY, NUM_PEDAL_PRESETS, defaultPedalPresets, defaultPreset } from './presets';
 
 const KEY = 'nam_pedal_app_v2';
 
@@ -45,6 +45,10 @@ export function normalizePedal(raw: Partial<PedalPresets> | undefined): PedalPre
   }
   out.current = Number.isInteger(raw.current) ? Math.min(Math.max(0, raw.current!), NUM_PEDAL_PRESETS - 1) : 0;
   out.firmware = typeof raw.firmware === 'string' ? raw.firmware : null;
+  // Saved before namemax: read from the pedal means firmware 0.6 and its 16.
+  out.nameMax = Number.isInteger(raw.nameMax)
+    ? Math.min(NAME_MAX, Math.max(1, raw.nameMax!))
+    : out.firmware ? NAME_MAX_LEGACY : NAME_MAX;
   return out;
 }
 

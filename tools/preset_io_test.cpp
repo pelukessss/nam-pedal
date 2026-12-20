@@ -62,7 +62,16 @@ int main()
         a.key[i][0]           = 1000u + i;
         a.key[i][1]           = 0;
     }
+    CHECK(kNameMax == 24);
     snprintf(a.presets[2].name, sizeof(a.presets[2].name), "Citt\xE0 & Co.");
+    snprintf(a.presets[5].name, sizeof(a.presets[5].name), "Ventiquattro caratteri X"); // 24
+    // The longest line: every field at its widest, a 24-character name.
+    a.presets[7].gain = -20, a.presets[7].volume = -30, a.presets[7].level_b = -12;
+    a.presets[7].bass = a.presets[7].mid = a.presets[7].treble = a.presets[7].in_trim = -12;
+    a.presets[7].gate_thr = -100, a.presets[7].gate_att = 200, a.presets[7].gate_rel = 500;
+    a.presets[7].model[0] = a.presets[7].model[1] = 255;
+    snprintf(a.presets[7].name, sizeof(a.presets[7].name), "%s", "WWWWWWWWWWWWWWWWWWWWWWWW");
+    a.key[7][0] = a.key[7][1] = 4294967295u;
     a.glob.midi_ch = 2;
 
     Staging b;
@@ -100,7 +109,7 @@ int main()
     CHECK(!Line(c, "#P n=2 wat=1"));            // unknown field
     CHECK(!Line(c, "#P n=2 name=41424"));       // odd hex
     CHECK(!Line(c, "#P n=2 name=0a41"));        // control character
-    CHECK(!Line(c, "#P n=2 name=" + std::string(34, '4'))); // 17 bytes
+    CHECK(!Line(c, "#P n=2 name=" + std::string(50, '4'))); // 25 bytes
     CHECK(!Line(c, "#G ch=17"));
     CHECK(!Line(c, "#X"));
     CHECK(memcmp(&c.presets[1], &b.presets[1], sizeof(Preset)) == 0);
@@ -116,8 +125,14 @@ int main()
     CHECK(c.presets[1].model[0] == 3 && c.key[1][0] == 0);
     CHECK(Line(c, "#P n=2 k1=42 m1=4"));
     CHECK(c.presets[1].model[0] == 4 && c.key[1][0] == 42);
+    CHECK(Line(c, "#P n=2 name=" + std::string(48, '4'))); // 24 bytes
+    CHECK(strcmp(c.presets[1].name, "DDDDDDDDDDDDDDDDDDDDDDDD") == 0);
     CHECK(Line(c, "#P n=2 name="));
     CHECK(strcmp(c.presets[1].name, "Senza nome") == 0);
+
+    // The header tells the app the longest name.
+    FormatHeader(buf, sizeof(buf), 0, 4, "0.7");
+    CHECK(strstr(buf, " namemax=24") != nullptr);
 
     // Keys follow a reordered bank; unknown keys fall back to the index.
     const uint32_t keys[4] = {ModelKey(10, 0), ModelKey(20, 5), ModelKey(30, 0), 0};

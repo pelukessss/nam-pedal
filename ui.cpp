@@ -991,17 +991,19 @@ void Ui::RenderPage(Canvas& c, const Meters& m) const
 
     if(screen_ == Screen::NAME)
     {
-        // The name, with the character under the cursor highlighted.
-        const int h  = kMono20.height + 16;
+        // The name, with the character under the cursor highlighted. 18 px:
+        // the 24 cells (11 px each) fit the inner width.
+        const Font& f  = kMono18;
+        const int   h  = f.height + 16;
         c.FillRoundRect(kPad, y, kInnerW, h, 6, kTile);
-        const int cw = kMono20.glyphs[0].advance; // monospaced
-        const int x0 = kPad + 10;
+        const int cw = f.glyphs[0].advance; // monospaced
+        const int x0 = kPad + (kInnerW - kNameMax * cw) / 2;
         for(int i = 0; i < kNameMax; i++)
         {
             const char ch[2] = {name_buf_[i], 0};
             if(i == name_cur_)
-                c.FillRect(x0 + i * cw, y + 8, cw, kMono20.height, kAmber);
-            c.Text(x0 + i * cw, y + 8, ch, kMono20, i == name_cur_ ? kBg : Hex(0xe8efe9));
+                c.FillRect(x0 + i * cw, y + 8, cw, f.height, kAmber);
+            c.Text(x0 + i * cw, y + 8, ch, f, i == name_cur_ ? kBg : Hex(0xe8efe9));
         }
         y += h + 8;
     }

@@ -3,7 +3,7 @@
 // writes over USB serial (preset_io.h):
 //
 //   'P'  ->  T3K-PRESETS-BEGIN
-//            version=1 presets=8 current=3 models=5 fw=0.6
+//            version=1 presets=8 current=3 models=5 fw=0.7 namemax=24
 //            global master=0 incal=0 bright=80 byp=0 ch=2 ccb=80 ccc=81 pc=1 out=1
 //            preset n=1 k1=123 k2=456 color=0 m1=0 m2=3 ... name=<hex Latin-1>
 //            T3K-PRESETS-END
@@ -14,7 +14,10 @@
 // presets follow their models when the library is reordered.
 
 export const NUM_PEDAL_PRESETS = 8;
-export const NAME_MAX = 16;
+/** Longest preset name, firmware 0.7 on (namemax in the dump header). */
+export const NAME_MAX = 24;
+/** Longest name firmware 0.6 takes: its dump has no namemax, and it refuses longer ones. */
+export const NAME_MAX_LEGACY = 16;
 
 export const COLORS = [
   { name: 'Verde', css: '#2fd36b' },
@@ -88,6 +91,8 @@ export interface PedalPresets {
   current: number;
   /** Firmware version from the last read; null when these presets never came from the pedal. */
   firmware: string | null;
+  /** Longest name the pedal takes: NAME_MAX, or NAME_MAX_LEGACY when read from firmware 0.6. */
+  nameMax: number;
 }
 
 /** A new preset with the spec's initial values (ui.cpp Preset::Default). */
@@ -111,6 +116,7 @@ export const defaultPedalPresets = (): PedalPresets => ({
   globals: defaultGlobals(),
   current: 0,
   firmware: null,
+  nameMax: NAME_MAX,
 });
 
 /**
@@ -135,16 +141,16 @@ export function modelKey(namId: number, block2Id: number): number {
 /** Characters the pedal's name editor offers (ui.cpp kChars). */
 const NAME_CHARS = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789àèéìòù-.'&/+#";
 
-/** The name as the pedal can show it: its characters only, at most 16. */
-export function cleanName(name: string): string {
+/** The name as the pedal can show it: its characters only, at most max (24, or 16 for firmware 0.6). */
+export function cleanName(name: string, max: number = NAME_MAX): string {
   return [...name]
     .map((c) => (NAME_CHARS.includes(c) ? c : NAME_CHARS.includes(c.normalize('NFC')) ? c.normalize('NFC') : ' '))
     .join('')
-    .slice(0, NAME_MAX);
+    .slice(0, max);
 }
 
-const nameToHex = (name: string) =>
-  [...cleanName(name).trimEnd()].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+const nameToHex = (name: string, max: number) =>
+  [...cleanName(name, max).trimEnd()].map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
 
 const hexToName = (hex: string) => {
   let s = '';
@@ -180,6 +186,7 @@ export function parsePresetDump(text: string): PedalPresets {
     if (line.startsWith('version=')) {
       out.current = Math.max(0, num(f, 'current', 1) - 1);
       out.firmware = f.get('fw') ?? null;
+      out.nameMax = Math.min(NAME_MAX, Math.max(1, num(f, 'namemax', NAME_MAX_LEGACY)));
     } else if (line.startsWith('global ')) {
       for (const { key } of GLOBAL_FIELDS) out.globals[key] = num(f, key, out.globals[key]);
     } else if (line.startsWith('preset ')) {
@@ -205,7 +212,7 @@ export function presetWriteLines(data: PedalPresets): string[] {
     // k after m: an index sent alone drops the old key on the pedal.
     lines.push(
       `#P n=${i + 1} color=${Math.min(COLORS.length - 1, Math.max(0, p.color))} m1=${p.m1} m2=${p.m2} ` +
-        `k1=${p.k1 >>> 0} k2=${p.k2 >>> 0} ${fields} name=${nameToHex(p.name)}`,
+        `k1=${p.k1 >>> 0} k2=${p.k2 >>> 0} ${fields} name=${nameToHex(p.name, data.nameMax)}`,
     );
   });
   lines.push('#END');

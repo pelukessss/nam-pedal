@@ -17,7 +17,7 @@ namespace t3k_pedal {
 
 // Open points of the spec, kept as constants until the hardware tests.
 constexpr int kNumPresets = 8;  // depends on memory and the A2-Lite format
-constexpr int kNameMax    = 16; // fits the PLAY screen at 30 px
+constexpr int kNameMax    = 24; // two lines of the PLAY screen (flash record version 3)
 constexpr int kNumColors  = 7;
 
 struct Preset

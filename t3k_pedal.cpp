@@ -151,7 +151,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.6";
+static constexpr const char* kFirmwareVersion = "0.7";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -1311,23 +1311,42 @@ static void ApplySound(Applied& a, uint32_t now)
 // #BEGIN and #END replace them, applied and saved at #END like a Salva
 // (see preset_io.h for the format).
 
+// The preset lines are longer than libDaisy's log buffer (LOGGER_BUFFER, 128
+// bytes, which cuts a line and ends it with "$$"), so they go straight to the
+// USB port. Two buffers in turn: a transfer is accepted only once the one
+// before it is done, so the buffer written next is never still being sent.
+static void PrintRawLine(const char* s)
+{
+    static char buf[2][preset_io::kMaxLine + 64];
+    static int  which = 0;
+    char*       b     = buf[which];
+    which ^= 1;
+    const int n = snprintf(b, sizeof(buf[0]), "%s\r\n", s);
+    const uint32_t t0 = System::GetNow();
+    while(hw.usb_handle.TransmitInternal(reinterpret_cast<uint8_t*>(b), (size_t)n)
+              != UsbHandle::Result::OK
+          && System::GetNow() - t0 < 50) // no host reading: give up
+    {
+    }
+}
+
 static void PrintPresets()
 {
-    char line[preset_io::kMaxLine + 64];
-    hw.PrintLine("T3K-PRESETS-BEGIN");
+    char line[preset_io::kMaxLine + 32];
+    PrintRawLine("T3K-PRESETS-BEGIN");
     preset_io::FormatHeader(line, sizeof(line), ui.Current(), num_models,
                             kFirmwareVersion);
-    hw.PrintLine("%s", line);
+    PrintRawLine(line);
     preset_io::FormatGlobals(line, sizeof(line), ui.Glob());
-    hw.PrintLine("%s", line);
+    PrintRawLine(line);
     for(int i = 0; i < kNumPresets; i++)
     {
         const Preset& p = ui.PresetAt(i);
         preset_io::FormatPreset(line, sizeof(line), i, p, ModelKeyAt(p.model[0]),
                                 ModelKeyAt(p.model[1]));
-        hw.PrintLine("%s", line);
+        PrintRawLine(line);
     }
-    hw.PrintLine("T3K-PRESETS-END");
+    PrintRawLine("T3K-PRESETS-END");
 }
 
 static preset_io::Staging staging;
