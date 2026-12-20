@@ -81,6 +81,9 @@ class Ui
 {
   public:
     using ModelNameFn = const char* (*)(int index);
+    // 64x64 RGB565 picture of a model, or nullptr when it has none.
+    using ModelIconFn = const uint16_t* (*)(int index);
+    static constexpr int kIconSize = 64;
 
     // Presets start at their defaults; step 3 will load them from flash.
     void Init(int num_models, ModelNameFn model_name, uint32_t now);
@@ -89,6 +92,8 @@ class Ui
     // bank) are brought back into range.
     void Restore(const Preset* presets, const Globals& glob, int current);
     void SetSystemInfo(const char* fw_version, uint32_t watchdog_resets);
+    // Pictures shown in PLAY beside the preset name (optional).
+    void SetModelIcons(ModelIconFn model_icon) { model_icon_ = model_icon; }
 
     void HandleEvent(const ControlEvent& ev, uint32_t now);
     void Update(uint32_t now); // timeouts
@@ -161,6 +166,7 @@ class Ui
 
     int         num_models_ = 0;
     ModelNameFn model_name_ = nullptr;
+    ModelIconFn model_icon_ = nullptr;
     const char* fw_version_ = "";
     uint32_t    wd_resets_  = 0;
     uint32_t    pedal_loads_ = 0;

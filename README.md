@@ -25,6 +25,12 @@
 > dump dice `namemax=24` e le righe `#P` arrivano a 256 caratteri; l'app limita i nomi a 16 se legge da un
 > firmware 0.6. Le righe dei preset escono direttamente sulla USB, perché il buffer del log di libDaisy (128 byte)
 > le tagliava.
+>
+> **Immagini dei modelli (firmware 0.7).** Il banco può portare una foto 64×64 RGB565 per modello: tabella
+> indicata dalle parole 3-4 dell'intestazione ("ICN1" e offset), il banco resta alla versione 2 e i firmware
+> precedenti la ignorano. All'avvio il firmware copia le foto in SDRAM (128 KB per 16 modelli) e le disegna in
+> PLAY a sinistra del nome, grigie in bypass. Le scrive l'app, oppure `pack_models.py` con
+> `NOME:modello.nam#foto.jpg` (serve Pillow).
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs
 [Neural Amp Modeler A2](https://www.tone3000.com/blog/introducing-neural-amp-modeler-nam-architecture-2-a2)

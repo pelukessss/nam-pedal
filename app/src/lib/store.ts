@@ -57,7 +57,15 @@ export function normalizeModels(raw: unknown): Preset[] {
   return raw
     .filter((p): p is Preset => !!p && typeof p === 'object')
     .slice(0, MAX_MODELS)
-    .map((p) => stripModel({ nam: p.nam ?? null, nam2: p.nam2 ?? null, ir: p.ir ?? null, name: typeof p.name === 'string' ? p.name : '' }));
+    .map((p) =>
+      stripModel({
+        nam: p.nam ?? null,
+        nam2: p.nam2 ?? null,
+        ir: p.ir ?? null,
+        name: typeof p.name === 'string' ? p.name : '',
+        image: p.image === null || (typeof p.image === 'string' && (p.image.startsWith('data:image/') || p.image.startsWith('builtin:'))) ? p.image : undefined,
+      }),
+    );
 }
 
 export function loadState(): Stored | null {
