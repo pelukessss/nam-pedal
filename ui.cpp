@@ -1043,8 +1043,8 @@ FaceView Ui::CurrentFace() const
 }
 
 // PLAY on a model's face: the face fills the screen; the name plate holds
-// code, badge, name and model; the strip holds the meters and the A|B pill
-// (B = EQ, E2 held); the three knobs sit over E1, E2, E3.
+// code, cab marks, A|B pill (B = EQ, E2 held), channel badge, name and model,
+// with the IN and OUT bars at its sides; the three knobs sit over E1, E2, E3.
 void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
 {
     const ModelFace& f      = *fv.face;
@@ -1101,14 +1101,29 @@ void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
     }
 
     // Name plate.
-    const int px = pedal || rack ? 32 : 40, py = pedal || rack ? 28 : 22;
-    const int pw = pedal || rack ? 256 : 240;
-    const int x0 = px + 12, y0 = py + 8, tw = pw - 24;
+    // Same boxes as plate_box() in tools/make_faces.py.
+    const int px = pedal ? 24 : rack ? 28 : 24, py = pedal ? 28 : rack ? 24 : 22;
+    const int pw = rack ? 264 : 272, ph = 81;
+    const int col_w = 26; // IN and OUT columns inside the plate
+    const int  x0 = px + 12 + col_w, y0 = py + 8 + (ph - 72) / 2, tw = pw - 24 - 2 * col_w;
     Code(buf, cur_);
     const int code_w = c.Text(x0, y0, buf, kMono12, pc);
     CabMarks(c, x0 + code_w + 8, y0 + kMono12.height / 2.0f);
-    Badge(c, px + pw - 10, y0 - 1, active_ ? (channel_ ? "CH 2" : "CH 1") : "BYPASS", kSans12B,
-          active_ ? (channel_ ? kAmber : kGreen) : kOffCode);
+    const int badge_w = Badge(c, px + pw - 10 - col_w, y0 - 1, active_ ? (channel_ ? "CH 2" : "CH 1") : "BYPASS",
+                              kSans12B, active_ ? (channel_ ? kAmber : kGreen) : kOffCode);
+    {
+        // A|B pill (knob bank) left of the channel badge.
+        const int half = 20, pill_x = px + pw - 10 - col_w - badge_w - 8 - 2 * half;
+        const int pill_y = y0 + (kSans12B.height + 6 - 14) / 2 - 1;
+        c.FillRoundRect(pill_x, pill_y, 2 * half, 14, 6, Hex(0x1c201e));
+        c.FillRoundRect(pill_x + (eq_tiles_ ? half : 0) + 1, pill_y + 1, half - 2, 12, 5, kText);
+        for(int j = 0; j < 2; j++)
+        {
+            const bool on = (j == 1) == eq_tiles_;
+            c.TextIn(pill_x + j * half, pill_y + 7 - kSans9B.height / 2, half, j ? "B" : "A", kSans9B,
+                     on ? kBg : kDim, Align::CENTER);
+        }
+    }
 
     // Amber hint while scrolling or after an edit: it takes the model's row.
     char        hint_buf[64];
@@ -1134,7 +1149,7 @@ void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
     snprintf(buf, sizeof(buf), "%s%s", p.name, modified_ ? " *" : "");
     const NameLines nl = LayoutPlateName(buf, tw, (int)strlen(p.name), hint != nullptr);
     if(nl.lines == 2)
-        DrawName(c, x0, y0 + 15, tw, buf, nl, nc, Align::LEFT);
+        DrawName(c, x0, y0 + 19, tw, buf, nl, nc, Align::LEFT); // clear of the badge row
     else
     {
         DrawName(c, x0, y0 + 17 + (kDisplay24.height - nl.font->height) / 2, tw, buf, nl, nc, Align::LEFT);
@@ -1144,30 +1159,23 @@ void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
             c.TextIn(x0, y0 + 48, tw, ModelName(p.model[channel_]), kSans11, kSub);
     }
 
-    // Strip: IN and OUT meters (OUT shows the input in bypass), A|B pill.
-    const int   sy        = pedal || rack ? 108 : 111;
     const float levels[2] = {m.in, active_ ? m.out : m.in};
-    static const char* const names[2] = {"IN", "OUT"};
-    for(int k = 0; k < 2; k++)
     {
-        const int x  = k == 0 ? (rack ? 34 : 20) : (rack ? 190 : 196);
-        const int lw = c.Text(x, sy - 1, names[k], kSans9B, Hex(0xd7dcd7));
-        const int bx = x + lw + 4, bw = (rack ? 96 : 104) - lw - 4, by = sy + 3;
-        c.FillRoundRect(bx, by, bw, 5, 2, kBarBg);
-        float lv = levels[k] < 0.0f ? 0.0f : (levels[k] > 1.0f ? 1.0f : levels[k]);
-        const uint16_t col = lv >= kMeterClip ? kRed : lv >= kMeterAmber ? kAmber : kGreen;
-        const int      w   = (int)(lv * bw + 0.5f);
-        if(w > 2)
-            c.FillRoundRect(bx, by, w, 5, 2, col);
-        c.FillRect(bx + (int)(kMeterMark * bw), by, 1, 5, kMark);
-    }
-    const int pill_x = 138, half = 22;
-    c.FillRoundRect(pill_x + (eq_tiles_ ? half : 0) + 1, sy - 1, half - 2, 12, 5, kText);
-    for(int j = 0; j < 2; j++)
-    {
-        const bool on = (j == 1) == eq_tiles_;
-        c.TextIn(pill_x + j * half, sy + 5 - kSans9B.height / 2, half, j ? "B" : "A", kSans9B, on ? kBg : kDim,
-                 Align::CENTER);
+        // IN and OUT as vertical bars at the plate's sides (OUT shows the input in bypass).
+        static const char* const vnames[2] = {"IN", "OUT"};
+        for(int k = 0; k < 2; k++)
+        {
+            const int cx = k == 0 ? px + 6 + col_w / 2 : px + pw - 6 - col_w / 2;
+            const int bt = py + 10, bb = py + ph - 22, bh = bb - bt, bw = 6;
+            c.FillRoundRect(cx - bw / 2, bt, bw, bh, 2, kBarBg);
+            float lv = levels[k] < 0.0f ? 0.0f : (levels[k] > 1.0f ? 1.0f : levels[k]);
+            const uint16_t col = lv >= kMeterClip ? kRed : lv >= kMeterAmber ? kAmber : kGreen;
+            const int      h   = (int)(lv * bh + 0.5f);
+            if(h > 2)
+                c.FillRoundRect(cx - bw / 2, bb - h, bw, h, 2, active_ ? col : kOffCode);
+            c.FillRect(cx - bw / 2 - 1, bb - (int)(kMeterMark * bh), bw + 2, 1, kMark);
+            c.TextIn(cx - 14, py + ph - 17, 28, vnames[k], kSans9B, Hex(0xd7dcd7), Align::CENTER);
+        }
     }
 
     // Knob labels and values.
@@ -1191,7 +1199,8 @@ void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
             Code(buf, s);
             vc = browse_ >= 0 ? kAmber : pc;
         }
-        const int vw = Canvas::TextWidth(buf, kMono12) + 12;
+        // Same width for the three pills: the widest value ("-30 dB").
+        const int vw = Canvas::TextWidth("-30 dB", kMono12) + 12;
         c.FillRoundRect(cx - vw / 2, 210, vw, 16, 5, kBg);
         c.TextIn(cx - vw / 2, 210 + (16 - kMono12.height) / 2, vw, buf, kMono12, vc, Align::CENTER);
     }

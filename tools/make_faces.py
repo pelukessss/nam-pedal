@@ -6,12 +6,12 @@ One face per built-in picture (app/src/lib/builtinIcons.ts, same numbers): the
 7 amp styles, the cabinet, the four pedals, the preamp rack, the orange
 British head and the black-panel British head. Each face is
 the fixed 320x240 background of PLAY: tolex or enclosure, grille cloth, panel,
-name plate, meter groove and the knob bodies with their shadows and highlights.
+name plate (with room for the IN/OUT bars) and the knob bodies with their shadows and highlights.
 It is drawn at 2x with numpy, reduced to 320x240, quantized to 256 colours and
 stored as one raw-deflate stream of palette indices (about 35 KB a face, about
 500 KB for the 15), with an RGB565 palette and the luminance of each palette entry.
 The firmware inflates the faces its library uses into SDRAM at boot and draws
-on top only what changes: knob pointers, texts, meters, the A|B pill, the LED.
+on top only what changes: knob pointers, texts, IN/OUT bars, the A|B pill, the LED.
 In bypass it draws the same indices in 16 greys (luminance, ordered dither), so
 the grey faces cost no flash.
 
@@ -357,11 +357,13 @@ DEFAULT_LABEL = (240, 250, 242)
 
 
 def plate_box(f):
-    return (32, 28, 288, 100) if f['kind'] in (PED, RACK) else (40, 22, 280, 94)
+    # La piastra ospita anche le barre IN/OUT ai lati (ui.cpp RenderFace).
+    if f['kind'] == PED:
+        return (24, 28, 296, 109)
+    if f['kind'] == RACK:
+        return (28, 24, 292, 105)
+    return (24, 22, 296, 103)
 
-
-def strip_y(f):
-    return 108 if f['kind'] in (PED, RACK) else 111
 
 
 def amp_bg(f, img):
@@ -373,7 +375,7 @@ def amp_bg(f, img):
         img[:] = rgb(f['tolex'])[None, None] * (0.93 + 0.09 * sh)[..., None]
     else:
         img[:] = tolex(10, f['tolex'])
-    g = (10, 9, W - 10, 108)
+    g = (10, 9, W - 10, 117)
     gm = mask_rr(g, 6)
     kind = f['grille'][0]
     if kind == 'weave':
@@ -456,7 +458,7 @@ def rack_bg(f, img):
         hm = mask_rr((x0 + 6, 40, x0 + 16, H_ - 40), 5)
         drop_shadow(img, hm, 2, 2, 2, 0.6)
         put(img, hm, rgb((200, 202, 206))[None, None] * (0.45 + 0.8 * shade(bevel(hm, 4) * 5, 1.5))[..., None])
-    # linea rossa sotto i misuratori
+    # linea rossa sotto la piastra
     put(img, mask_rr((28, 118, W - 28, 119.5), 0.5), rgb((180, 40, 40)))
     for sx, sy in ((30, 226), (W - 30, 226), (30, 14), (W - 30, 14)):
         screw(img, sx, sy, 3)
@@ -478,9 +480,6 @@ def background(f):
     im_ = mask_rr((pl[0] + 2, pl[1] + 2, pl[2] - 2, pl[3] - 2), 7)
     plate = rgb((12, 14, 13))[None, None] * (1 + 0.6 * np.clip(1 - (yy - pl[1] * S) / (30 * S), 0, 1))[..., None]
     put(img, im_, plate * inner_shadow(im_, 3, 0.5)[..., None])
-    sy = strip_y(f)
-    gm = mask_rr((14 if f['kind'] != RACK else 28, sy - 3, W - (14 if f['kind'] != RACK else 28), sy + 12), 5)
-    put(img, gm, rgb((14, 16, 15))[None, None] * inner_shadow(gm, 2, -1.2)[..., None] * 0.9)
     tick = f.get('tick', (236, 246, 238))
     for cx in KX:
         ticks(img, cx, KY, KR, 11, tick)
