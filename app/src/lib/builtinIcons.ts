@@ -212,6 +212,14 @@ export const BUILTIN_ICONS: BuiltinIcon[] = [
 
 /** Pictures by the number the bank and the firmware use. */
 export const iconByNum = (num: number | undefined) => BUILTIN_ICONS.find((i) => i.num === num);
+
+/**
+ * The full-screen face the pedal shows in PLAY for a picture (same number):
+ * the fixed background as the firmware stores it (tools/make_faces.py writes
+ * public/faces/<num>.png next to model_faces.cpp). Knob pointers, texts and
+ * meters are drawn on top by the pedal.
+ */
+export const faceUrl = (icon: BuiltinIcon) => `${import.meta.env.BASE_URL}faces/${icon.num}.png`;
 export const iconById = (id: string | undefined) => BUILTIN_ICONS.find((i) => i.id === id);
 
 /** SVG data URL of a picture, for <img> and for tools/make_icons.py. */

@@ -1,4 +1,5 @@
 #include "canvas.h"
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 
@@ -107,6 +108,81 @@ void Canvas::Image(int x0, int y0, int w, int h, const uint16_t* px, int r, bool
             px_[py * kWidth + pxx] = p;
         }
     }
+}
+
+void Canvas::Indexed(const uint8_t* px, const uint16_t* palette)
+{
+    for(int i = 0; i < kWidth * kHeight; i++)
+        px_[i] = palette[px[i]];
+}
+
+void Canvas::IndexedGrey(const uint8_t* px, const uint8_t* lum)
+{
+    // Bayer 4x4 thresholds 0..15.
+    static const uint8_t kBayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    uint16_t grey[16];
+    for(int l = 0; l < 16; l++)
+        grey[l] = Rgb(l * 17, l * 17, l * 17);
+    // Luminance of each entry in 1/16 steps of a grey level (0..240).
+    uint8_t v[256];
+    for(int i = 0; i < 256; i++)
+        v[i] = (uint8_t)(lum[i] * 240 / 255);
+    for(int y = 0; y < kHeight; y++)
+    {
+        const uint8_t* row = kBayer[y & 3];
+        for(int x = 0; x < kWidth; x++)
+        {
+            const int i = y * kWidth + x;
+            // level = floor(L + (t + 0.5) / 16), t the threshold.
+            int level = (2 * (v[px[i]] + row[x & 3]) + 1) >> 5;
+            if(level > 15)
+                level = 15;
+            px_[i] = grey[level];
+        }
+    }
+}
+
+namespace {
+
+// Coverage 0..15 of a pixel whose centre is d px inside an edge (negative:
+// outside), over a 1 px ramp.
+int Coverage(float d)
+{
+    if(d <= -0.5f)
+        return 0;
+    if(d >= 0.5f)
+        return 15;
+    return (int)((d + 0.5f) * 15.0f + 0.5f);
+}
+
+} // namespace
+
+void Canvas::Line(float x0, float y0, float x1, float y1, float width, uint16_t color)
+{
+    const float hw = width * 0.5f;
+    const int   bx0 = (int)((x0 < x1 ? x0 : x1) - hw - 1), bx1 = (int)((x0 > x1 ? x0 : x1) + hw + 2);
+    const int   by0 = (int)((y0 < y1 ? y0 : y1) - hw - 1), by1 = (int)((y0 > y1 ? y0 : y1) + hw + 2);
+    const float dx = x1 - x0, dy = y1 - y0;
+    const float len2 = dx * dx + dy * dy;
+    for(int y = by0; y < by1; y++)
+        for(int x = bx0; x < bx1; x++)
+        {
+            const float px = x + 0.5f - x0, py = y + 0.5f - y0;
+            float       t  = len2 > 0.0f ? (px * dx + py * dy) / len2 : 0.0f;
+            t              = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+            const float ex = px - t * dx, ey = py - t * dy;
+            Blend(x, y, color, Coverage(hw - std::sqrt(ex * ex + ey * ey)));
+        }
+}
+
+void Canvas::Disc(float cx, float cy, float r, uint16_t color, int alpha)
+{
+    for(int y = (int)(cy - r - 1); y <= (int)(cy + r + 1); y++)
+        for(int x = (int)(cx - r - 1); x <= (int)(cx + r + 1); x++)
+        {
+            const float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+            Blend(x, y, color, Coverage(r - std::sqrt(dx * dx + dy * dy)) * alpha / 15);
+        }
 }
 
 void Canvas::Blend(int x, int y, uint16_t c, int a)

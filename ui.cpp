@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "fonts.h"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -879,6 +880,35 @@ struct NameLines
     int         Height() const { return lead * (lines - 1) + font->height; }
 };
 
+// Best split of s into two lines of at most w in font f: at a space if one
+// works, otherwise inside a word with a hyphen. False if none fits.
+bool SplitName(const char* s, int w, int max_split, const Font& f, int& best, bool& hyph)
+{
+    const int len    = (int)strlen(s);
+    int       best_w = 0;
+    best             = -1;
+    hyph             = false;
+    for(int k = 1; k < max_split && k < len - 1; k++)
+        if(s[k] == ' ')
+        {
+            const int a = PrefixWidth(s, k, f, false), b = Canvas::TextWidth(s + k + 1, f);
+            const int m = a > b ? a : b;
+            if(a <= w && b <= w && (best < 0 || m < best_w))
+                best = k, best_w = m;
+        }
+    if(best < 0)
+        for(int k = 2; k < max_split && k < len - 1; k++)
+        {
+            if(s[k - 1] == ' ' || s[k] == ' ')
+                continue;
+            const int a = PrefixWidth(s, k, f, true), b = Canvas::TextWidth(s + k, f);
+            const int m = a > b ? a : b;
+            if(a <= w && b <= w && (best < 0 || m < best_w))
+                best = k, best_w = m, hyph = true;
+        }
+    return best >= 0;
+}
+
 NameLines LayoutName(const char* s, int w, int max_split)
 {
     const int len = (int)strlen(s);
@@ -888,31 +918,65 @@ NameLines LayoutName(const char* s, int w, int max_split)
     const int   leads[2] = {27, 20};
     for(int fi = 0; fi < 2; fi++)
     {
-        const Font& f    = *fonts[fi];
-        int         best = -1, best_w = 0;
-        bool        hyph = false;
-        for(int k = 1; k < max_split && k < len - 1; k++)
-            if(s[k] == ' ')
-            {
-                const int a = PrefixWidth(s, k, f, false), b = Canvas::TextWidth(s + k + 1, f);
-                const int m = a > b ? a : b;
-                if(a <= w && b <= w && (best < 0 || m < best_w))
-                    best = k, best_w = m;
-            }
-        if(best < 0)
-            for(int k = 2; k < max_split && k < len - 1; k++)
-            {
-                if(s[k - 1] == ' ' || s[k] == ' ')
-                    continue;
-                const int a = PrefixWidth(s, k, f, true), b = Canvas::TextWidth(s + k, f);
-                const int m = a > b ? a : b;
-                if(a <= w && b <= w && (best < 0 || m < best_w))
-                    best = k, best_w = m, hyph = true;
-            }
-        if(best >= 0)
-            return {&f, leads[fi], 2, best, hyph ? best : best + 1, hyph};
+        int  best;
+        bool hyph;
+        if(SplitName(s, w, max_split, *fonts[fi], best, hyph))
+            return {fonts[fi], leads[fi], 2, best, hyph ? best : best + 1, hyph};
     }
     return {&kDisplay17, 20, 1, len, len, false};
+}
+
+// The preset name on a face's name plate: one line at 24 px, else at 17 px,
+// else two lines at 17 px (they take the model's row). With one_line, never
+// two lines (the last font is clipped by TextIn).
+NameLines LayoutPlateName(const char* s, int w, int max_split, bool one_line)
+{
+    const int len = (int)strlen(s);
+    if(Canvas::TextWidth(s, kDisplay24) <= w)
+        return {&kDisplay24, 27, 1, len, len, false};
+    int  best;
+    bool hyph;
+    if(Canvas::TextWidth(s, kDisplay17) > w && !one_line && SplitName(s, w, max_split, kDisplay17, best, hyph))
+        return {&kDisplay17, 20, 2, best, hyph ? best : best + 1, hyph};
+    return {&kDisplay17, 20, 1, len, len, false};
+}
+
+// Draws the lines of a laid-out name from y.
+void DrawName(Canvas& c, int x, int y, int w, const char* s, const NameLines& nl, uint16_t col, Align a)
+{
+    if(nl.lines == 1)
+    {
+        c.TextIn(x, y, w, s, *nl.font, col, a);
+        return;
+    }
+    char line[kNameMax + 8];
+    int  n = nl.end1 < (int)sizeof(line) - 2 ? nl.end1 : (int)sizeof(line) - 2;
+    memcpy(line, s, n);
+    if(nl.hyphen)
+        line[n++] = '-';
+    line[n] = '\0';
+    c.TextIn(x, y, w, line, *nl.font, col, a);
+    c.TextIn(x, y + nl.lead, w, s + nl.start2, *nl.font, col, a);
+}
+
+// Grey of the same luminance, for what a face draws in bypass.
+uint16_t GreyOf(uint16_t c)
+{
+    const int r8 = (c >> 11) << 3, g8 = ((c >> 5) & 63) << 2, b8 = (c & 31) << 3;
+    const int l  = (r8 * 299 + g8 * 587 + b8 * 114) / 1000;
+    return Rgb(l, l, l);
+}
+
+// Label in capitals with 1 px between letters, centred on cx.
+void SpacedText(Canvas& c, int cx, int y, const char* s, const Font& f, uint16_t col)
+{
+    int  w = 0;
+    char ch[2] = {0, 0};
+    for(const char* p = s; *p; p++)
+        ch[0] = *p, w += Canvas::TextWidth(ch, f) + (p[1] ? 1 : 0);
+    int x = cx - w / 2;
+    for(const char* p = s; *p; p++)
+        ch[0] = *p, x += c.Text(x, y, ch, f, col) + 1;
 }
 
 // First of the texts that fits in w (the last one is clipped by TextIn).
@@ -942,13 +1006,16 @@ void Ui::Render(Canvas& c, const Meters& m, uint32_t now) const
         RenderBigBypass(c);
         return;
     }
+    const bool face = screen_ == Screen::PLAY && CurrentFace().px != nullptr;
     if(screen_ == Screen::PLAY)
         RenderPlay(c, m);
     else
         RenderPage(c, m);
 
-    // Frame: green while the effect is on, dark grey in bypass.
-    c.Frame(0, 0, Canvas::kWidth, Canvas::kHeight, 6, active_ ? kGreen : kFrameOff);
+    // Frame: green while the effect is on, dark grey in bypass. A face has
+    // none: its colours (or greys in bypass) show the state.
+    if(!face)
+        c.Frame(0, 0, Canvas::kWidth, Canvas::kHeight, 6, active_ ? kGreen : kFrameOff);
 
     if(toast_[0] && (int32_t)(toast_until_ - now) > 0)
     {
@@ -958,8 +1025,175 @@ void Ui::Render(Canvas& c, const Meters& m, uint32_t now) const
     }
 }
 
+FaceView Ui::CurrentFace() const
+{
+    if(!model_face_)
+        return {nullptr, nullptr};
+    return model_face_(Sound().model[channel_]);
+}
+
+// PLAY on a model's face: the face fills the screen; the name plate holds
+// code, badge, name and model; the strip holds the meters and the A|B pill
+// (B = EQ, E2 held); the three knobs sit over E1, E2, E3.
+void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
+{
+    const ModelFace& f      = *fv.face;
+    const Preset&    p      = Sound();
+    const bool       pedal  = f.kind == (uint8_t)FaceKind::PEDAL;
+    const bool       rack   = f.kind == (uint8_t)FaceKind::RACK;
+    const uint16_t   pc     = active_ ? kPresetColors[p.color % kNumColors] : kOffCode;
+    const uint16_t   nc     = active_ ? kPresetColors[p.color % kNumColors] : kOffName;
+    const uint16_t   lab    = active_ ? f.label : GreyOf(f.label);
+    const uint16_t   ptr    = active_ ? f.pointer : GreyOf(f.pointer);
+    char             buf[64];
+
+    if(active_)
+        c.Indexed(fv.px, f.palette);
+    else
+        c.IndexedGrey(fv.px, f.lum);
+
+    // Knob pointers, -135..+135 degrees.
+    const int s = browse_ >= 0 ? browse_ : cur_;
+    float     frac[3];
+    if(eq_tiles_)
+    {
+        frac[0] = (p.bass + 12) / 24.0f;
+        frac[1] = (p.mid + 12) / 24.0f;
+        frac[2] = (p.treble + 12) / 24.0f;
+    }
+    else
+    {
+        frac[0] = (p.gain + 20) / 40.0f;
+        frac[1] = (p.volume + 30) / 36.0f;
+        frac[2] = s / (float)(kNumPresets - 1);
+    }
+    const float r = kFaceKnobR;
+    for(int i = 0; i < 3; i++)
+    {
+        const float fr = frac[i] < 0.0f ? 0.0f : (frac[i] > 1.0f ? 1.0f : frac[i]);
+        const float a  = (-135.0f + 270.0f * fr) * 3.14159265f / 180.0f;
+        const float sn = std::sin(a), cs = std::cos(a);
+        const float cx = kFaceKnobX[i] + 0.5f, cy = kFaceKnobY + 0.5f;
+        if(f.skirt)
+            c.Line(cx + 0.62f * r * sn, cy - 0.62f * r * cs, cx + 0.98f * r * sn, cy - 0.98f * r * cs, 2.2f,
+                   active_ ? Hex(0xf0f0f0) : Hex(0xe0e0e0));
+        const float r0 = f.ptr_from * r / 100.0f, r1 = f.ptr_to * r / 100.0f;
+        c.Line(cx + r0 * sn, cy - r0 * cs, cx + r1 * sn, cy - r1 * cs, 2.5f, ptr);
+    }
+
+    // Pedal LED: lit while the effect is on (the face has it off).
+    if(pedal && active_)
+    {
+        c.Disc(160.5f, 17.5f, 7.3f, Hex(0xff3c3c), 3);
+        c.Disc(160.5f, 17.5f, 5.0f, Hex(0xff3c3c), 5);
+        c.Disc(160.5f, 17.5f, 3.6f, Hex(0xff4c46));
+        c.Disc(159.0f, 15.8f, 1.0f, Hex(0xffbeb4));
+    }
+
+    // Name plate.
+    const int px = pedal || rack ? 32 : 40, py = pedal || rack ? 28 : 22;
+    const int pw = pedal || rack ? 256 : 240;
+    const int x0 = px + 12, y0 = py + 8, tw = pw - 24;
+    Code(buf, cur_);
+    c.Text(x0, y0, buf, kMono12, pc);
+    Badge(c, px + pw - 10, y0 - 1, active_ ? (channel_ ? "CH 2" : "CH 1") : "BYPASS", kSans12B,
+          active_ ? (channel_ ? kAmber : kGreen) : kOffCode);
+
+    // Amber hint while scrolling or after an edit: it takes the model's row.
+    char        hint_buf[64];
+    const char* hint = nullptr;
+    if(browse_ >= 0)
+    {
+        char code[8];
+        Code(code, browse_);
+        char long_hint[64];
+        snprintf(long_hint, sizeof(long_hint), "\x10 %s %s " DOT " premi E3", code, presets_[browse_].name);
+        snprintf(hint_buf, sizeof(hint_buf), "\x10 %s %s " DOT " E3", code, presets_[browse_].name);
+        if(Canvas::TextWidth(long_hint, kSans11) <= tw)
+            memcpy(hint_buf, long_hint, sizeof(hint_buf));
+        hint = hint_buf;
+    }
+    else if(modified_)
+    {
+        static const char* const texts[] = {"Modificato " DOT " tieni premuto E1 per salvare",
+                                            "Modificato " DOT " tieni E1 per salvare",
+                                            "Modificato " DOT " tieni E1"};
+        hint = Fitting(texts, 3, tw, kSans11);
+    }
+    snprintf(buf, sizeof(buf), "%s%s", p.name, modified_ ? " *" : "");
+    const NameLines nl = LayoutPlateName(buf, tw, (int)strlen(p.name), hint != nullptr);
+    if(nl.lines == 2)
+        DrawName(c, x0, y0 + 15, tw, buf, nl, nc, Align::LEFT);
+    else
+    {
+        DrawName(c, x0, y0 + 17 + (kDisplay24.height - nl.font->height) / 2, tw, buf, nl, nc, Align::LEFT);
+        if(hint)
+            c.TextIn(x0, y0 + 48, tw, hint, kSans11, kAmber);
+        else
+            c.TextIn(x0, y0 + 48, tw, ModelName(p.model[channel_]), kSans11, kSub);
+    }
+
+    // Strip: IN and OUT meters (OUT shows the input in bypass), A|B pill.
+    const int   sy        = pedal || rack ? 108 : 111;
+    const float levels[2] = {m.in, active_ ? m.out : m.in};
+    static const char* const names[2] = {"IN", "OUT"};
+    for(int k = 0; k < 2; k++)
+    {
+        const int x  = k == 0 ? (rack ? 34 : 20) : (rack ? 190 : 196);
+        const int lw = c.Text(x, sy - 1, names[k], kSans9B, Hex(0xd7dcd7));
+        const int bx = x + lw + 4, bw = (rack ? 96 : 104) - lw - 4, by = sy + 3;
+        c.FillRoundRect(bx, by, bw, 5, 2, kBarBg);
+        float lv = levels[k] < 0.0f ? 0.0f : (levels[k] > 1.0f ? 1.0f : levels[k]);
+        const uint16_t col = lv >= kMeterClip ? kRed : lv >= kMeterAmber ? kAmber : kGreen;
+        const int      w   = (int)(lv * bw + 0.5f);
+        if(w > 2)
+            c.FillRoundRect(bx, by, w, 5, 2, col);
+        c.FillRect(bx + (int)(kMeterMark * bw), by, 1, 5, kMark);
+    }
+    const int pill_x = 138, half = 22;
+    c.FillRoundRect(pill_x + (eq_tiles_ ? half : 0) + 1, sy - 1, half - 2, 12, 5, kText);
+    for(int j = 0; j < 2; j++)
+    {
+        const bool on = (j == 1) == eq_tiles_;
+        c.TextIn(pill_x + j * half, sy + 5 - kSans9B.height / 2, half, j ? "B" : "A", kSans9B, on ? kBg : kDim,
+                 Align::CENTER);
+    }
+
+    // Knob labels and values.
+    static const char* const labels[2][3] = {{"GAIN", "VOL", "PRE"}, {"BASS", "MID", "TRE"}};
+    for(int i = 0; i < 3; i++)
+    {
+        const int cx = kFaceKnobX[i];
+        SpacedText(c, cx, 127, labels[eq_tiles_ ? 1 : 0][i], kSans10B, lab);
+        uint16_t vc = kText;
+        if(eq_tiles_)
+        {
+            const int v[3] = {p.bass, p.mid, p.treble};
+            Db(buf, sizeof(buf), v[i]);
+        }
+        else if(i == 0)
+            Db(buf, sizeof(buf), p.gain);
+        else if(i == 1)
+            Db(buf, sizeof(buf), p.volume);
+        else
+        {
+            Code(buf, s);
+            vc = browse_ >= 0 ? kAmber : pc;
+        }
+        const int vw = Canvas::TextWidth(buf, kMono12) + 12;
+        c.FillRoundRect(cx - vw / 2, 210, vw, 16, 5, kBg);
+        c.TextIn(cx - vw / 2, 210 + (16 - kMono12.height) / 2, vw, buf, kMono12, vc, Align::CENTER);
+    }
+}
+
 void Ui::RenderPlay(Canvas& c, const Meters& m) const
 {
+    const FaceView fv = CurrentFace();
+    if(fv.face && fv.px)
+    {
+        RenderFace(c, m, fv);
+        return;
+    }
     const Preset&  p  = Sound();
     const uint16_t pc = active_ ? kPresetColors[p.color % kNumColors] : kOffCode;
     const uint16_t nc = active_ ? kPresetColors[p.color % kNumColors] : kOffName;

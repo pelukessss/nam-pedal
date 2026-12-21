@@ -12,6 +12,7 @@
 #include <cstdint>
 #include "canvas.h"
 #include "controls.h"
+#include "model_faces.h"
 
 namespace t3k_pedal {
 
@@ -95,6 +96,10 @@ class Ui
     void SetSystemInfo(const char* fw_version, uint32_t watchdog_resets);
     // Pictures shown in PLAY beside the preset name (optional).
     void SetModelIcons(ModelIconFn model_icon) { model_icon_ = model_icon; }
+    // Full-screen face of a model (model_faces.h), or {nullptr, nullptr}.
+    // A model with a face shows it in PLAY instead of the picture layout.
+    using ModelFaceFn = FaceView (*)(int index);
+    void SetModelFaces(ModelFaceFn model_face) { model_face_ = model_face; }
 
     void HandleEvent(const ControlEvent& ev, uint32_t now);
     void Update(uint32_t now); // timeouts
@@ -137,6 +142,8 @@ class Ui
     const char* ModelName(int index) const;
 
     void RenderPlay(Canvas& c, const Meters& m) const;
+    void RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const;
+    FaceView CurrentFace() const;
     void RenderPage(Canvas& c, const Meters& m) const;
     void RenderPresetChange(Canvas& c) const;
     void RenderPresetList(Canvas& c) const;
@@ -168,6 +175,7 @@ class Ui
     int         num_models_ = 0;
     ModelNameFn model_name_ = nullptr;
     ModelIconFn model_icon_ = nullptr;
+    ModelFaceFn model_face_ = nullptr;
     const char* fw_version_ = "";
     uint32_t    wd_resets_  = 0;
     uint32_t    pedal_loads_ = 0;

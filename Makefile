@@ -21,8 +21,8 @@ A2_ENGINE_DIR = nam-a2-engine
 A2LITE_DIR    = $(A2_ENGINE_DIR)/engines/cortex-m7/a2lite
 NAMB_DIR      = $(A2_ENGINE_DIR)/namb
 
-CPP_SOURCES = t3k_pedal.cpp controls.cpp st7789.cpp watchdog.cpp canvas.cpp ui.cpp fonts.cpp storage.cpp flash_raw.cpp midi.cpp preset_io.cpp model_icons.cpp
-C_SOURCES = $(A2LITE_DIR)/nam_a2lite.c $(NAMB_DIR)/namb_reader.c
+CPP_SOURCES = t3k_pedal.cpp controls.cpp st7789.cpp watchdog.cpp canvas.cpp ui.cpp fonts.cpp storage.cpp flash_raw.cpp midi.cpp preset_io.cpp model_icons.cpp model_faces.cpp model_faces_inflate.cpp
+C_SOURCES = $(A2LITE_DIR)/nam_a2lite.c $(NAMB_DIR)/namb_reader.c tinf/tinflate.c
 
 C_INCLUDES = -I. -I$(A2LITE_DIR) -I$(NAMB_DIR)
 

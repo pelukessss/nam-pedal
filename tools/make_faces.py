@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+"""
+make_faces.py — full-screen amp faces for the PLAY screen.
+
+One face per built-in picture (app/src/lib/builtinIcons.ts, same numbers): the
+7 amp styles, the 4x12 cab, the four pedals and the preamp rack. Each face is
+the fixed 320x240 background of PLAY: tolex or enclosure, grille cloth, panel,
+name plate, meter groove and the knob bodies with their shadows and highlights.
+It is drawn at 2x with numpy, reduced to 320x240, quantized to 256 colours and
+stored as one raw-deflate stream of palette indices (about 35 KB a face, 449 KB
+for the 13), with an RGB565 palette and the luminance of each palette entry.
+The firmware inflates the faces its library uses into SDRAM at boot and draws
+on top only what changes: knob pointers, texts, meters, the A|B pill, the LED.
+In bypass it draws the same indices in 16 greys (luminance, ordered dither), so
+the grey faces cost no flash.
+
+The layout constants below must match model_faces.h.
+
+Needs numpy, scipy and Pillow:
+
+  python3 tools/make_faces.py             # writes model_faces.cpp
+  python3 tools/make_faces.py --png DIR   # also saves the 320x240 backgrounds
+  python3 tools/make_faces.py --app       # also writes app/public/faces/<num>.png
+"""
+
+import argparse
+import math
+import os
+import zlib
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy.ndimage import gaussian_filter, distance_transform_edt
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, 'model_faces.cpp')
+APP_DIR = os.path.join(ROOT, 'app', 'public', 'faces')
+
+W, H_ = 320, 240
+S = 2  # drawn at 2x
+WW, HH = W * S, H_ * S
+yy, xx = np.mgrid[0:HH, 0:WW].astype(np.float32)
+LIGHT = np.array([-0.45, -0.65, 1.0], np.float32)
+LIGHT /= np.linalg.norm(LIGHT)
+
+# Layout, as in model_faces.h (kFaceKnobX, kFaceKnobY, kFaceKnobR).
+KX = [53, 160, 267]
+KY = 172
+KR = 25
+
+# ------------------------------------------------------------------ helpers (2x float)
+def rng(seed):
+    return np.random.default_rng(seed)
+
+
+def noise(seed, sigma):
+    n = gaussian_filter(rng(seed).standard_normal((HH, WW)).astype(np.float32), sigma)
+    return n / (n.std() + 1e-6)
+
+
+def mask_rr(box, r):
+    m = Image.new('L', (WW, HH), 0)
+    ImageDraw.Draw(m).rounded_rectangle([v * S for v in box], r * S, fill=255)
+    return np.asarray(m, np.float32) / 255
+
+
+def shade(h, k):
+    gy, gx = np.gradient(h)
+    nx, ny, nz = -gx * k, -gy * k, np.ones_like(h)
+    n = np.sqrt(nx * nx + ny * ny + nz * nz)
+    return np.clip((nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]) / n, 0, 1)
+
+
+def bevel(m, width):
+    d = distance_transform_edt(m > 0.5)
+    t = np.clip(d / (width * S), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def put(img, m, col):
+    m = m[..., None]
+    img[:] = img * (1 - m) + col * m
+
+
+def inner_shadow(m, width, amt):
+    d = distance_transform_edt(m > 0.5)
+    return 1 - amt * np.exp(-d / (width * S))
+
+
+def vignette(cx, cy, rad, amt):
+    d = np.sqrt((xx - cx * S) ** 2 + (yy - cy * S) ** 2) / (rad * S)
+    return 1 - amt * np.clip(d, 0, 1.4) ** 2
+
+
+def rgb(c):
+    return np.array(c, np.float32)
+
+
+def tolex(seed, base):
+    h = noise(seed, 0.9) * 0.5 + noise(seed + 1, 2.2) * 1.2
+    sh = shade(h, 1.6)
+    if sum(base) > 400:  # tolex chiaro (blonde): grana piu' fine e meno contrasto
+        sh = shade(noise(seed, 0.7) * 0.6, 1.0)
+        return rgb(base)[None, None] * (0.72 + 0.32 * sh)[..., None]
+    return rgb(base)[None, None] * (0.45 + 1.0 * sh)[..., None]
+
+
+
+# ------------------------------------------------------------------ textures
+def silver_cloth(seed):
+    p = 4.0
+    hx_ = np.sin(np.pi * (xx % p) / p)
+    hy_ = np.sin(np.pi * (yy % p) / p)
+    over = ((xx // p + yy // p) % 2) == 0
+    h = np.where(over, hx_, hy_)
+    sh = shade(h, 1.2)
+    col = rgb((188, 192, 198))[None, None] * (0.62 + 0.5 * sh)[..., None]
+    dark = ((xx // p) % 7 == 3)
+    col = np.where(dark[..., None], col * rgb((0.42, 0.46, 0.62))[None, None], col)
+    spark = rng(seed).random((HH, WW)) < 0.004
+    col = np.where(spark[..., None], np.minimum(col * 1.45, 255), col)
+    col *= (1 + 0.035 * noise(seed + 2, 20))[..., None]
+    return col
+
+
+def brushed(seed, top, bot):
+    st = gaussian_filter(rng(seed).standard_normal((HH, WW)).astype(np.float32), (0.35, 30))
+    st /= st.std() + 1e-6
+    g = (yy / HH)[..., None]
+    base = rgb(top)[None, None] * (1 - g) + rgb(bot)[None, None] * g
+    return base * (1 + 0.06 * st)[..., None]
+
+
+def screw(img, x, y, r=4.0):
+    d = np.sqrt((xx - x * S) ** 2 + (yy - y * S) ** 2)
+    m = np.clip(r * S - d + 0.5, 0, 1)
+    h = np.sqrt(np.clip(1 - (d / (r * S)) ** 2, 0, 1))
+    sh = shade(h * 6, 1.0)
+    col = rgb((150, 152, 150))[None, None] * (0.4 + 0.9 * sh)[..., None]
+    put(img, m, col)
+    slot = (np.abs(yy - y * S) < 0.8 * S) & (d < (r - 1) * S)
+    put(img, slot.astype(np.float32), rgb((55, 56, 55)))
+
+
+def drop_shadow(img, m, dx, dy, sigma, amt):
+    sm = gaussian_filter(np.roll(np.roll(m, int(dy * S), 0), int(dx * S), 1), sigma * S)
+    img *= (1 - amt * sm)[..., None]
+
+
+# ------------------------------------------------------------------ altre texture
+def weave(seed, col, c=12.0, contrast=1.0):
+    t = c / 3
+    cx, cy = xx % c, yy % c
+    ix = ((xx // c + yy // c) % 2) == 0
+    sH = np.sin(np.pi * (cy % t) / t) * (0.55 + 0.45 * np.sin(np.pi * cx / c))
+    sV = np.sin(np.pi * (cx % t) / t) * (0.55 + 0.45 * np.sin(np.pi * cy / c))
+    h = np.where(ix, sH, sV)
+    sh = shade(h * 1.4, 1.8)
+    fleck = 1 + 0.05 * noise(seed, 0.6) + 0.04 * noise(seed + 3, 18)
+    out = rgb(col)[None, None] * ((0.5 + 0.62 * sh * contrast + 0.3 * (1 - contrast)) * fleck)[..., None]
+    return out * (0.86 + 0.14 * h)[..., None]
+
+
+def tweed_tex(seed):
+    p = 7.0
+    a = np.sin(2 * np.pi * (xx + yy) / p)
+    b = np.sin(2 * np.pi * (xx - yy) / (p * 0.5))
+    h = 0.7 * a + 0.25 * b
+    sh = shade(h, 1.5)
+    stripe = 0.5 + 0.5 * np.sin(2 * np.pi * (xx + yy) / (p * 3))
+    light, dark = rgb((214, 182, 118)), rgb((150, 108, 58))
+    base = light[None, None] * stripe[..., None] + dark[None, None] * (1 - stripe)[..., None]
+    lac = 1 + 0.06 * noise(seed, 8)
+    return base * ((0.6 + 0.55 * sh) * lac)[..., None]
+
+
+def diamond_tex(seed):
+    base = weave(seed, (168, 126, 84), c=6.0)
+    P = 26.0
+    d1 = np.abs(((xx + yy) % P) - P / 2)
+    d2 = np.abs(((xx - yy) % P) - P / 2)
+    line = np.clip(1.8 - np.minimum(d1, d2), 0, 1)
+    thin = np.clip(1.0 - np.abs(np.minimum(d1, d2) - 3.2), 0, 1)
+    base = base * (1 - 0.65 * line)[..., None] + rgb((88, 48, 28))[None, None] * (0.65 * line)[..., None] * 0.6
+    base = base * (1 - 0.4 * thin)[..., None] + rgb((222, 200, 160))[None, None] * (0.4 * thin)[..., None]
+    return base
+
+
+def mesh_tex(seed):
+    p = 7.0
+    ox = (yy // p) % 2 * (p / 2)
+    cx = (xx + ox) % p - p / 2
+    cy = yy % p - p / 2
+    d = np.sqrt(cx * cx + cy * cy)
+    hole = np.clip(2.4 - d, 0, 1)
+    h = np.clip(d / 3.0, 0, 1)
+    sh = shade(h * 2, 1.0)
+    metal = rgb((62, 64, 70))[None, None] * (0.6 + 0.7 * sh)[..., None]
+    return metal * (1 - hole)[..., None] + rgb((6, 6, 8))[None, None] * hole[..., None]
+
+
+def wheat_with_speakers(seed):
+    c = weave(seed, (200, 182, 132))
+    for sx, sy in ((88, 64), (232, 64)):
+        d = np.sqrt((xx - sx * S) ** 2 + (yy - sy * S) ** 2) / S
+        ring = np.exp(-((d - 52) / 6) ** 2) * 0.25 + np.clip(1 - d / 52, 0, 1) * 0.12 + np.exp(-(d / 10) ** 2) * 0.18
+        c *= (1 - ring)[..., None]
+    return c
+
+
+def brushed_h(seed, col, amt=0.06):
+    st = gaussian_filter(rng(seed).standard_normal((HH, WW)).astype(np.float32), (0.35, 30))
+    st /= st.std() + 1e-6
+    return rgb(col)[None, None] * (1 + amt * st)[..., None]
+
+
+# ------------------------------------------------------------------ manopole (corpo fisso)
+def ticks(img, cx, cy, r, n, col):
+    for i in range(n):
+        a = math.radians(-135 + 270 * i / (n - 1))
+        rr = (r + 7) * S
+        tx, ty = cx * S + rr * math.sin(a), cy * S - rr * math.cos(a)
+        s = (1.6 if i in (0, n - 1) else 1.1) * S
+        d = np.sqrt((xx - tx) ** 2 + (yy - ty) ** 2)
+        put(img, np.clip(s - d + 0.5, 0, 1), rgb(col))
+
+
+def dome(d, r):
+    return np.sqrt(np.clip(1 - (d / r) ** 2, 0, 1))
+
+
+def knob_body(img, cx, cy, r, style):
+    X, Y = xx - cx * S, yy - cy * S
+    d = np.sqrt(X * X + Y * Y)
+    th = np.arctan2(Y, X)
+    R = r * S
+    disk = np.clip(R - d + 0.5, 0, 1)
+    drop_shadow(img, disk, 2.5, 4, 3.0, 0.6)
+    spec_amt = 55
+    if style in ('plexi', 'plexi80'):
+        knurl = 0.5 + 0.5 * np.cos(th * 40)
+        h = np.clip(1 - d / R, 0, 1) * 3 + knurl * (d > 0.66 * R) * 0.6
+        put(img, disk, rgb((26, 26, 26))[None, None] * (0.5 + 1.4 * shade(h * 4, 1.0))[..., None])
+        rc = 0.62 * R
+        hc = dome(d, rc) * 0.6 + 0.03 * np.sin(d * 2.2)
+        capcol = (214, 170, 70) if style == 'plexi' else (196, 160, 82)
+        put(img, np.clip(rc - d + 0.5, 0, 1), rgb(capcol)[None, None] * (0.55 + 0.75 * shade(hc * 10, 1.0))[..., None])
+        spec_amt = 40
+    elif style == 'blackface':
+        h = np.clip(1 - d / R, 0, 1) * 2
+        put(img, disk, rgb((20, 20, 22))[None, None] * (0.6 + 1.4 * shade(h * 5, 1.0))[..., None])
+        put(img, (np.abs(d - 0.92 * R) < 0.8 * S).astype(np.float32) * 0.7, rgb((80, 80, 86)))
+        rt = 0.6 * R
+        put(img, np.clip(rt - d + 0.5, 0, 1), rgb((34, 34, 38))[None, None] * (0.5 + 1.6 * shade(dome(d, rt) * 8, 1.0))[..., None])
+        rcap = 0.36 * R
+        brush = 1 + 0.12 * np.cos(th * 2 + 0.8) + 0.05 * np.sin(d * 3)
+        put(img, np.clip(rcap - d + 0.5, 0, 1), rgb((196, 200, 208))[None, None] * brush[..., None])
+    elif style == 'pedal':
+        knurl = 0.5 + 0.5 * np.cos(th * 48)
+        h = np.where(d > 0.82 * R, knurl * 0.5 + (R - d) / R * 2, 0.4)
+        put(img, disk, rgb((24, 24, 24))[None, None] * (0.5 + 1.3 * shade(h * 4, 1.0))[..., None])
+    elif style == 'chrome':
+        h = dome(d, R) * 1.0 + 0.02 * np.sin(d * 1.5)
+        sh = shade(h * 10, 1.0)
+        env = 0.5 + 0.5 * np.cos(th * 2 + 2.2)
+        col = 70 + 150 * sh + 30 * env
+        put(img, disk, np.stack([col, col, col * 1.03], -1))
+        spec_amt = 90
+    elif style == 'cream':
+        knurl = 0.5 + 0.5 * np.cos(th * 30)
+        h = np.where(d > 0.7 * R, knurl * 0.35 + (R - d) / R * 2, 0.55 + 0.2 * dome(d, 0.7 * R))
+        put(img, disk, rgb((236, 226, 196))[None, None] * (0.45 + 0.75 * shade(h * 4, 1.0))[..., None])
+        spec_amt = 30
+    elif style == 'brown':
+        h = dome(d, R) * 1.2
+        put(img, disk, rgb((96, 52, 28))[None, None] * (0.45 + 1.2 * shade(h * 8, 1.0))[..., None])
+        spec_amt = 60
+    elif style == 'alu':
+        rings = 0.5 + 0.5 * np.sin(d * 3.1)
+        sh = shade(np.clip(1 - d / R, 0, 1) * 1.5, 3)
+        env = 0.5 + 0.5 * np.cos(th * 2 + 2.2)
+        col = 120 + 70 * env + 14 * rings
+        col = col * (0.75 + 0.35 * sh)
+        put(img, disk, np.stack([col, col, col * 1.02], -1))
+        put(img, (np.abs(d - 0.97 * R) < 0.9 * S).astype(np.float32), rgb((60, 62, 66)))
+        rc = 0.28 * R
+        put(img, np.clip(rc - d + 0.5, 0, 1), rgb((40, 42, 46)))
+        spec_amt = 20
+    spec = np.exp(-((X + 0.35 * R) ** 2 + (Y + 0.4 * R) ** 2) / (2 * (0.22 * R) ** 2))
+    img += (spec * disk * spec_amt)[..., None]
+
+
+# indice: (colore, r0, r1, seconda linea bianca sulla gonna)
+POINTER = {'plexi': ((24, 20, 14), 0.0, 0.58, True), 'plexi80': ((24, 20, 14), 0.0, 0.58, True),
+           'blackface': ((240, 240, 240), 0.62, 0.96, False), 'pedal': ((245, 245, 245), 0.2, 0.9, False),
+           'chrome': ((24, 24, 24), 0.25, 0.9, False), 'cream': ((40, 26, 18), 0.15, 0.92, False),
+           'brown': ((240, 226, 190), 0.2, 0.92, False), 'alu': ((20, 20, 22), 0.38, 0.92, False)}
+
+
+
+AMP, PED, RACK, CAB = 'amp', 'pedal', 'rack', 'cab'
+FACES = [
+    dict(key='plexi', kind=AMP, name='Brit Crunch', model='Britannico anni \u201960 (plexi)',
+         tolex=(34, 32, 30), grille=('weave', (210, 198, 164)), piping=(236, 226, 200),
+         panel=('brushed', (232, 192, 96), (196, 150, 58)), knob='plexi', tick=(46, 34, 10), lab=(34, 24, 6),
+         edge=(214, 176, 92)),
+    dict(key='brit80', kind=AMP, name='Rock 80', model='Britannico anni \u201980',
+         tolex=(28, 28, 28), grille=('weave_dark', (66, 62, 56)), piping=(226, 216, 190),
+         panel=('brushed', (214, 172, 76), (170, 128, 42)), knob='plexi80', tick=(40, 30, 8), lab=(30, 20, 4),
+         edge=(200, 164, 80)),
+    dict(key='blackface', kind=AMP, name='Clean Blues', model='Americano anni \u201960 (blackface)',
+         tolex=(30, 30, 32), grille=('silver',), piping=(214, 218, 224),
+         panel=('black', (26, 26, 29)), knob='blackface', tick=(228, 228, 228), lab=(236, 236, 236),
+         edge=(190, 194, 200), trim=(200, 204, 210)),
+    dict(key='tweed', kind=AMP, name='Tweed Grit', model='Tweed anni \u201950',
+         tolex='tweed', grille=('weave', (118, 50, 38)), piping=(60, 40, 24),
+         panel=('chrome',), knob='brown', tick=(40, 40, 44), lab=(36, 30, 26),
+         edge=(190, 192, 198)),
+    dict(key='blonde', kind=AMP, name='Blues', model='Blonde anni \u201960',
+         tolex=(222, 206, 168), grille=('weave', (110, 46, 36)), piping=(244, 236, 214),
+         panel=('flat', (92, 56, 34)), knob='cream', tick=(236, 214, 170), lab=(244, 228, 190),
+         edge=(220, 200, 160)),
+    dict(key='topboost', kind=AMP, name='Jangle', model='Britannico top boost',
+         tolex=(30, 30, 30), grille=('diamond',), piping=(226, 214, 186),
+         panel=('brushed', (214, 128, 74), (156, 82, 42)), knob='cream', tick=(46, 24, 10), lab=(40, 20, 8),
+         edge=(206, 130, 80)),
+    dict(key='highgain', kind=AMP, name='Metal', model='High gain moderno',
+         tolex=(22, 22, 24), grille=('mesh',), piping=(90, 92, 98),
+         panel=('black', (20, 20, 22)), knob='pedal', tick=(220, 220, 224), lab=(236, 236, 240),
+         edge=(120, 122, 128), trim=(200, 40, 40)),
+    dict(key='cab', kind=CAB, name='Solo cassa', model='Cassa 4\u00d712',
+         tolex=(30, 30, 30), grille=('wheat',), piping=(236, 226, 200),
+         panel=('black', (30, 30, 32)), knob='chrome', tick=(220, 220, 220), lab=(236, 236, 236),
+         edge=(180, 182, 186)),
+    dict(key='od', kind=PED, name='Lead Solo', model='Overdrive verde', body=(40, 150, 84), knob='pedal'),
+    dict(key='dist', kind=PED, name='Ritmica', model='Distorsore arancio', body=(232, 120, 28), knob='pedal'),
+    dict(key='fuzz', kind=PED, name='Fuzz Lead', model='Fuzz rosso', body=(196, 32, 40), knob='chrome'),
+    dict(key='boost', kind=PED, name='Spinta', model='Clean boost', body=(40, 110, 210), knob='cream'),
+    dict(key='rack', kind=RACK, name='Studio', model='Preamp rack', knob='alu', tick=(210, 212, 216),
+         lab=(226, 228, 232), edge=(150, 152, 156)),
+]
+
+# Picture number (BuiltinIcon.num) of each face, in FACES order.
+NUMS = {'plexi': 1, 'brit80': 2, 'blackface': 3, 'tweed': 4, 'blonde': 5, 'topboost': 6, 'highgain': 7,
+        'cab': 8, 'od': 9, 'dist': 10, 'fuzz': 11, 'boost': 12, 'rack': 13}
+KIND_CODE = {AMP: 0, CAB: 0, PED: 1, RACK: 2}
+DEFAULT_LABEL = (240, 250, 242)
+
+
+def plate_box(f):
+    return (32, 28, 288, 100) if f['kind'] in (PED, RACK) else (40, 22, 280, 94)
+
+
+def strip_y(f):
+    return 108 if f['kind'] in (PED, RACK) else 111
+
+
+def amp_bg(f, img):
+    k = f['key']
+    img[:] = tweed_tex(10) if f['tolex'] == 'tweed' else tolex(10, f['tolex'])
+    g = (10, 9, W - 10, 108)
+    gm = mask_rr(g, 6)
+    kind = f['grille'][0]
+    if kind == 'weave':
+        cloth = weave(20, f['grille'][1])
+    elif kind == 'weave_dark':
+        cloth = weave(20, f['grille'][1], c=8.0)
+        gold = ((xx // 8) % 9 == 4) | ((yy // 8) % 9 == 4)
+        cloth = np.where(gold[..., None], cloth * rgb((1.5, 1.3, 0.8))[None, None], cloth)
+    elif kind == 'silver':
+        cloth = silver_cloth(21)
+    elif kind == 'diamond':
+        cloth = diamond_tex(22)
+    elif kind == 'mesh':
+        cloth = mesh_tex(23)
+    else:
+        cloth = wheat_with_speakers(24)
+    cloth *= inner_shadow(gm, 5, 0.5)[..., None] * vignette(160, 50, 190, 0.35)[..., None]
+    put(img, gm, cloth)
+    pm = np.clip(gm - mask_rr((g[0] + 1.5, g[1] + 1.5, g[2] - 1.5, g[3] - 1.5), 5), 0, 1)
+    put(img, pm, rgb(f['piping'])[None, None] * (0.7 + 0.5 * shade(bevel(gm, 1.5) * 3, 2))[..., None])
+    p = (10, 122, W - 10, 232)
+    pmk = mask_rr(p, 6)
+    drop_shadow(img, pmk, 0, 2, 2, 0.6)
+    pk = f['panel']
+    if pk[0] == 'brushed':
+        pan = brushed(30, pk[1], pk[2])
+    elif pk[0] == 'chrome':  # cromo lucido: riflessi d'ambiente a bande, nessuna spazzolatura
+        t = np.clip((yy / S - 122) / 110, 0, 1)
+        env = (0.82 - 0.08 * t
+               + 0.12 * np.exp(-((t - 0.10) / 0.10) ** 2)      # cielo/luce in alto
+               - 0.22 * np.exp(-((t - 0.46) / 0.18) ** 2)      # orizzonte, morbido
+               + 0.07 * np.exp(-((t - 0.66) / 0.10) ** 2)      # riflesso del pavimento
+               - 0.08 * np.exp(-((t - 0.90) / 0.14) ** 2))
+        diag = 0.10 * np.exp(-(((xx / S) - 0.9 * (yy / S) - 40) / 30) ** 2)   # colpo di luce obliquo
+        v = np.clip(env + diag, 0, 1.2)
+        pan = np.stack([v * 236, v * 238, v * 244], -1) + 1.5 * noise(34, 0.6)[..., None]
+    elif pk[0] == 'flat':
+        pan = rgb(pk[1])[None, None] * (1 + 0.05 * noise(32, 0.8) + 0.05 * noise(33, 12))[..., None]
+    else:
+        pan = rgb(pk[1])[None, None] * (1 + 0.25 * np.exp(-((yy - 128 * S) / (14 * S)) ** 2))[..., None]
+        pan = pan + 4 * noise(31, 0.7)[..., None]
+    pan *= (0.55 + 0.6 * shade(bevel(pmk, 2.5) * 3, 2.5))[..., None]
+    put(img, pmk, pan)
+    if 'trim' in f:
+        put(img, mask_rr((p[0] + 6, p[1] + 2.5, p[2] - 6, p[1] + 4), 0.5), rgb(f['trim']))
+    if f['kind'] == CAB:  # piastra a vista con viti in tutti gli angoli
+        for sx, sy in ((18, 130), (W - 18, 130)):
+            screw(img, sx, sy, 3.2)
+    for sx in (18, W - 18):
+        screw(img, sx, 226, 3.2)
+
+
+def pedal_bg(f, img):
+    img[:] = 14
+    bm = mask_rr((6, 6, W - 6, H_ - 6), 18)
+    g = rgb(f['body'])[None, None] * vignette(110, 40, 330, 0.35)[..., None]
+    flake = 1 + 0.05 * noise(40, 0.5)
+    spark = (rng(41).random((HH, WW)) < 0.006) * 0.35
+    g = g * (flake + spark)[..., None]
+    g *= (0.5 + 0.65 * shade(bevel(bm, 7) * 6, 2.0))[..., None]
+    put(img, bm, g)
+    for sx, sy in ((18, 18), (W - 18, 18), (18, H_ - 18), (W - 18, H_ - 18)):
+        screw(img, sx, sy, 4)
+    d = np.sqrt((xx - 160 * S) ** 2 + (yy - 17 * S) ** 2)
+    put(img, np.clip(6 * S - d + 0.5, 0, 1),
+        rgb((170, 172, 170))[None, None] * (0.5 + 0.8 * shade(np.clip(1 - d / (6 * S), 0, 1) * 8, 1))[..., None])
+    put(img, np.clip(4 * S - d + 0.5, 0, 1), rgb((70, 16, 16)))
+
+
+def rack_bg(f, img):
+    img[:] = brushed_h(50, (34, 35, 38), 0.08)
+    # orecchie con maniglie
+    for x0 in (0, W - 22):
+        em = mask_rr((x0 + 1, 2, x0 + 21, H_ - 2), 3)
+        put(img, em, brushed_h(51, (170, 172, 176), 0.05) * (0.6 + 0.6 * shade(bevel(em, 2) * 3, 2))[..., None])
+        for sy in (22, H_ - 22):
+            put(img, mask_rr((x0 + 7, sy - 6, x0 + 15, sy + 6), 4), rgb((24, 24, 26)))
+        hm = mask_rr((x0 + 6, 40, x0 + 16, H_ - 40), 5)
+        drop_shadow(img, hm, 2, 2, 2, 0.6)
+        put(img, hm, rgb((200, 202, 206))[None, None] * (0.45 + 0.8 * shade(bevel(hm, 4) * 5, 1.5))[..., None])
+    # linea rossa sotto i misuratori
+    put(img, mask_rr((28, 118, W - 28, 119.5), 0.5), rgb((180, 40, 40)))
+    for sx, sy in ((30, 226), (W - 30, 226), (30, 14), (W - 30, 14)):
+        screw(img, sx, sy, 3)
+
+
+def background(f):
+    img = np.zeros((HH, WW, 3), np.float32)
+    if f['kind'] in (AMP, CAB):
+        amp_bg(f, img)
+    elif f['kind'] == PED:
+        pedal_bg(f, img)
+    else:
+        rack_bg(f, img)
+    pl = plate_box(f)
+    plm = mask_rr(pl, 8)
+    drop_shadow(img, plm, 0, 2.5, 2.5, 0.7)
+    edge = f.get('edge') or tuple(int(c * 0.45) for c in f['body'])
+    put(img, plm, rgb(edge)[None, None] * (0.45 + 0.8 * shade(bevel(plm, 2) * 3, 2))[..., None])
+    im_ = mask_rr((pl[0] + 2, pl[1] + 2, pl[2] - 2, pl[3] - 2), 7)
+    plate = rgb((12, 14, 13))[None, None] * (1 + 0.6 * np.clip(1 - (yy - pl[1] * S) / (30 * S), 0, 1))[..., None]
+    put(img, im_, plate * inner_shadow(im_, 3, 0.5)[..., None])
+    sy = strip_y(f)
+    gm = mask_rr((14 if f['kind'] != RACK else 28, sy - 3, W - (14 if f['kind'] != RACK else 28), sy + 12), 5)
+    put(img, gm, rgb((14, 16, 15))[None, None] * inner_shadow(gm, 2, -1.2)[..., None] * 0.9)
+    tick = f.get('tick', (236, 246, 238))
+    for cx in KX:
+        ticks(img, cx, KY, KR, 11, tick)
+        knob_body(img, cx, KY, KR, f['knob'])
+    img = np.clip(img, 0, 255).astype(np.uint8)
+    return Image.fromarray(img, 'RGB').resize((W, H_), Image.LANCZOS)
+
+
+
+def rgb565(c):
+    r, g, b = (int(v) for v in c)
+    return ((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3)
+
+
+def carray(name, ctype, values, per_line, fmt):
+    lines = []
+    for i in range(0, len(values), per_line):
+        lines.append('    ' + ', '.join(fmt % v for v in values[i:i + per_line]) + ',')
+    return 'static const %s %s[%d] = {\n%s\n};\n' % (ctype, name, len(values), '\n'.join(lines))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--png', help='also save the 320x240 backgrounds here')
+    ap.add_argument('--app', action='store_true', help='also write app/public/faces/<num>.png')
+    args = ap.parse_args()
+
+    parts = []
+    table = []
+    total = 0
+    for f in FACES:
+        num = NUMS[f['key']]
+        q = background(f).quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        pal = q.getpalette()[:768]
+        pal += [0] * (768 - len(pal))
+        cols = [tuple(pal[i * 3:i * 3 + 3]) for i in range(256)]
+        lum = [min(255, int(0.299 * r + 0.587 * g + 0.114 * b + 0.5)) for r, g, b in cols]
+        co = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+        data = co.compress(q.tobytes()) + co.flush()
+        total += len(data)
+        ident = 'face_%s' % f['key']
+        parts.append('// %d: %s (%d bytes compressed)\n' % (num, f['model'], len(data)))
+        parts.append(carray(ident + '_pal', 'uint16_t', [rgb565(c) for c in cols], 12, '%5d'))
+        parts.append(carray(ident + '_lum', 'uint8_t', lum, 16, '%3d'))
+        parts.append(carray(ident + '_data', 'uint8_t', list(data), 20, '%d'))
+        parts.append('\n')
+        ptr, r0, r1, skirt = POINTER[f['knob']]
+        table.append('    {%d, %d, %d, %d, %d, %d, %d, %s_pal, %s_lum, %s_data, %d},' % (
+            num, KIND_CODE[f['kind']], rgb565(f.get('lab', DEFAULT_LABEL)), rgb565(ptr),
+            int(round(r0 * 100)), int(round(r1 * 100)), 1 if skirt else 0, ident, ident, ident, len(data)))
+        print('%2d %-10s %6d bytes' % (num, f['key'], len(data)))
+        if args.png:
+            os.makedirs(args.png, exist_ok=True)
+            q.convert('RGB').save(os.path.join(args.png, 'face_%02d_%s.png' % (num, f['key'])))
+        if args.app:
+            os.makedirs(APP_DIR, exist_ok=True)
+            q.save(os.path.join(APP_DIR, '%d.png' % num), optimize=True)
+    print('total %d bytes (%.1f KB)' % (total, total / 1024))
+
+    with open(OUT, 'w', encoding='utf-8') as out:
+        out.write('// Full-screen faces for the PLAY screen, 320x240, 256 colours, raw deflate.\n')
+        out.write('// Made by tools/make_faces.py: do not edit.\n\n')
+        out.write('#include "model_faces.h"\n\nnamespace t3k_pedal {\n\n')
+        out.write(''.join(parts))
+        out.write('const ModelFace kModelFaces[] = {\n%s\n};\n' % '\n'.join(table))
+        out.write('const int kNumModelFaces = %d;\n\n} // namespace t3k_pedal\n' % len(table))
+
+
+if __name__ == '__main__':
+    main()

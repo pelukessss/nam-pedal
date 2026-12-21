@@ -61,6 +61,7 @@
 #include "preset_io.h"
 #include "ui.h"
 #include "model_icons.h"
+#include "model_faces.h"
 #include "watchdog.h"
 #include "storage.h"
 #include "midi.h"
@@ -164,7 +165,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.8";
+static constexpr const char* kFirmwareVersion = "0.9";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -1148,6 +1149,46 @@ static void InitModelIcons()
     }
 }
 
+// Full-screen faces for PLAY (model_faces.cpp): the bank's picture number
+// picks the face too. The faces the library uses are inflated into SDRAM at
+// boot, one slot per face (75 KB each, 975 KB for all 13), and shared by the
+// models that use the same one.
+static constexpr int        kFaceSlots = 13;
+static uint8_t DSY_SDRAM_BSS face_px[kFaceSlots][kFaceW * kFaceH];
+static const ModelFace*     face_slot[kFaceSlots];
+static int                  model_face[kMaxModels]; // slot, or -1
+
+static void InitModelFaces()
+{
+    int used = 0;
+    for(int s = 0; s < kFaceSlots; s++)
+        face_slot[s] = nullptr;
+    for(int i = 0; i < kMaxModels; i++)
+    {
+        model_face[i]        = -1;
+        const ModelFace* face = i < num_models ? FindModelFace(BankIconNum(i)) : nullptr;
+        if(!face)
+            continue;
+        int s = 0;
+        while(s < used && face_slot[s] != face)
+            s++;
+        if(s == used)
+        {
+            if(used == kFaceSlots || !InflateModelFace(*face, face_px[s]))
+                continue; // no face: PLAY falls back to the picture layout
+            face_slot[used++] = face;
+        }
+        model_face[i] = s;
+    }
+}
+
+static FaceView ModelFaceAt(int i)
+{
+    if(i < 0 || i >= num_models || model_face[i] < 0)
+        return {nullptr, nullptr};
+    return {face_slot[model_face[i]], face_px[model_face[i]]};
+}
+
 static void InitModelNames()
 {
     num_models = (int)GetBankNumPresets();
@@ -1162,6 +1203,7 @@ static void InitModelNames()
             = preset_io::ModelKey(entries[i].nam_model_id, entries[i].block2_model_id);
     }
     InitModelIcons();
+    InitModelFaces();
 }
 
 static const uint16_t* ModelIconAt(int i)
@@ -1556,6 +1598,7 @@ int main(void)
     InitModelNames();
     ui.Init(num_models, ModelNameAt, System::GetNow());
     ui.SetModelIcons(ModelIconAt);
+    ui.SetModelFaces(ModelFaceAt);
     {
         storage::Record rec;
         const bool      found = storage::Load(rec);
