@@ -1464,10 +1464,19 @@ void Ui::RenderCapture(Canvas& c, int y, int bottom) const
         const int    x  = kPad + 8, w = kInnerW - 16;
         const CaptureInfo* ci = info ? &info->block[b] : nullptr;
         char         buf[96];
-        snprintf(buf, sizeof(buf), "BLOCCO %d " DOT " %s", b + 1,
-                 !ci || !ci->present ? "vuoto" : ci->is_ir ? "IR cassa" : "NAM");
+        static const char* const chains[] = {"", "ampli", "ampli + cassa", "pedale", "preamp", "IR cassa"};
+        const char* chain = ci && ci->present && !ci->is_ir && ci->chain < 6 ? chains[ci->chain] : "";
+        snprintf(buf, sizeof(buf), "BLOCCO %d " DOT " %s%s%s", b + 1,
+                 !ci || !ci->present ? "vuoto" : ci->is_ir ? "IR cassa" : "NAM", chain[0] ? " " DOT " " : "", chain);
         int ly = top + 6;
-        c.Text(x, ly, buf, kSans9B, kDim);
+        const int hw = c.Text(x, ly, buf, kSans9B, kDim);
+        // Two cabs in the chain: an amp + cab capture and a cab IR (or two amp + cab).
+        const auto has_cab = [](const CaptureInfo& k) {
+            return k.present && (k.chain == CHAIN_AMP_CAB || k.chain == CHAIN_IR || k.is_ir);
+        };
+        if(b == 1 && info && has_cab(info->block[0]) && has_cab(info->block[1])
+           && (info->block[0].chain == CHAIN_AMP_CAB || info->block[1].chain == CHAIN_AMP_CAB))
+            c.Text(x + hw + 8, ly, "DOPPIA CASSA", kSans9B, kAmber);
         ly += kSans9B.height + 2;
         if(!ci || !ci->present)
             continue;

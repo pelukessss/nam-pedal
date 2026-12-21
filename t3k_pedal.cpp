@@ -125,8 +125,10 @@ using namespace t3k_pedal;
 //     carried photos, "ICN1" / "ICN2": they now show no picture.)
 //   capture table (optional, firmware 0.10): one record per entry, block 1
 //     then block 2, each char make[24], model[24], author[16] (ASCII,
-//     NUL-padded, "" = unknown), for the "Capture" page. Older firmware
-//     ignores the three words.
+//     NUL-padded, "" = unknown), for the "Capture" page; from firmware 0.11,
+//     records of 136 bytes or more add u8 chain[2] at byte 128 (CaptureChain
+//     in ui.h: amp, amp + cab, pedal, preamp, IR). Older firmware ignores the
+//     three words.
 //
 // The model ids are bookkeeping for the companion app (the 'B' serial command
 // below reports them so the app can rebuild its preset state from a plugged-in
@@ -140,6 +142,7 @@ static constexpr uint32_t MODEL_BANK_SIZE    = 0x1C0000;
 static constexpr uint32_t MODEL_ICON_MAGIC   = 0x44494349; // "ICID"
 static constexpr uint32_t MODEL_META_MAGIC   = 0x4154454D; // "META"
 static constexpr uint32_t kMetaBlockSize     = 64; // make[24] model[24] author[16]
+static constexpr uint32_t kMetaChainOff      = 128; // u8 chain[2], records of 130+ bytes
 
 // Maximum IR length supported.  At 48 kHz: 4096 samples ≈ 85 ms.  Must match
 // DAISYCONVOL_MAX_IR in the Makefile and MAX_IR_TAPS in pack_models.py and the
@@ -177,7 +180,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.10";
+static constexpr const char* kFirmwareVersion = "0.11";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -1259,6 +1262,8 @@ static void InitModelInfo()
             CopyField(ci[b].make, sizeof(ci[b].make), f);
             CopyField(ci[b].model, sizeof(ci[b].model), f + 24);
             CopyField(ci[b].author, sizeof(ci[b].author), f + 48);
+            if(bank->meta_size >= kMetaChainOff + 2 && (uint8_t)rec[kMetaChainOff + b] <= CHAIN_IR)
+                ci[b].chain = (uint8_t)rec[kMetaChainOff + b];
         }
     }
 }

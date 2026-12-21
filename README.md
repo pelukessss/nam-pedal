@@ -61,6 +61,11 @@
 > record di 128 byte per voce: per ciascun blocco make[24], model[24], author[16] in ASCII), presi dai metadati
 > del `.nam` (`gear_make`, `gear_model`, `modeled_by`) o, se mancano, dal tono TONE3000 (marca, titolo,
 > autore). I firmware precedenti ignorano la tabella; un banco scritto prima mostra solo i livelli.
+> Dal firmware 0.11 il record è di 136 byte e aggiunge un byte per blocco con il tipo di catena (ampli,
+> ampli + cassa, pedale, preamp, IR), dal `gear_type` del `.nam` (`amp_cab`, `amp_pedal_cab` = con cassa) o dal
+> gear del tono TONE3000 (`full-rig` = con cassa). La pagina lo scrive accanto al blocco e segnala
+> "DOPPIA CASSA" quando una capture ampli + cassa è seguita da un IR di cassa (o da un'altra ampli + cassa);
+> l'app avvisa già quando si compone la catena.
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs
 [Neural Amp Modeler A2](https://www.tone3000.com/blog/introducing-neural-amp-modeler-nam-architecture-2-a2)

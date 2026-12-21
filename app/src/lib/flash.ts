@@ -7,6 +7,7 @@
 import { convertNamToNamb, PEDAL_WEIGHT_COUNT } from './namb';
 import { buildBank, decodeWavChannel0At48k, processIr, MODEL_BANK_ADDR, MODEL_BANK_MAX_SIZE } from './bank';
 import type { BankPreset, CaptureText } from './bank';
+import { CHAIN_AMP, CHAIN_AMP_CAB, CHAIN_IR, CHAIN_PEDAL, CHAIN_PREAMP, CHAIN_UNKNOWN, chainHasCab } from './bank';
 import { DfuDevice } from './webdfu';
 import type { FlashProgress } from './webdfu';
 import type { Model, Tone } from '../types';
@@ -90,7 +91,46 @@ export function captureText(block: Block | NamBlock | null): CaptureText | null 
     make: s(meta.gear_make) || makes[0] || '',
     model: s(meta.gear_model) || s(tone.title) || s(block.model?.name),
     author: s(meta.modeled_by) || s(tone.user?.username),
+    type: chainType(block),
   };
+}
+
+// .nam gear_type (written by the trainer) and TONE3000's gear, as CHAIN_*.
+const NAM_CHAIN: Record<string, number> = {
+  amp: CHAIN_AMP,
+  pedal_amp: CHAIN_AMP,
+  amp_cab: CHAIN_AMP_CAB,
+  amp_pedal_cab: CHAIN_AMP_CAB,
+  pedal: CHAIN_PEDAL,
+  preamp: CHAIN_PREAMP,
+  studio: CHAIN_PREAMP,
+};
+const T3K_CHAIN: Record<string, number> = {
+  amp: CHAIN_AMP,
+  'full-rig': CHAIN_AMP_CAB,
+  pedal: CHAIN_PEDAL,
+  outboard: CHAIN_PREAMP,
+  ir: CHAIN_IR,
+};
+
+/**
+ * What a block captures, CHAIN_*: the .nam's gear_type first, then the
+ * TONE3000 tone's gear (a file from the computer has a made-up tone: its gear
+ * says nothing, except that a .wav is an IR).
+ */
+export function chainType(block: Block | NamBlock | null): number {
+  if (!block) return CHAIN_UNKNOWN;
+  if (!('namJson' in block)) return CHAIN_IR;
+  const json = block.namJson as { metadata?: { gear_type?: unknown } } | null;
+  const g = json && typeof json === 'object' ? json.metadata?.gear_type : undefined;
+  if (typeof g === 'string' && g in NAM_CHAIN) return NAM_CHAIN[g];
+  return block.tone.id ? T3K_CHAIN[block.tone.gear] ?? CHAIN_UNKNOWN : CHAIN_UNKNOWN;
+}
+
+/** The chain has two cabs: an amp+cab capture followed by a cab IR or another amp+cab. */
+export function doubleCab(p: Preset): boolean {
+  const types = [chainType(p.nam), chainType(p.nam2 ?? p.ir)];
+  return types.filter(chainHasCab).length >= 2;
 }
 
 export async function buildBankImage(
