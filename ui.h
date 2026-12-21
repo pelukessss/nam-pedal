@@ -178,6 +178,7 @@ class Ui
     FaceView CurrentFace() const;
     void RenderPage(Canvas& c, const Meters& m) const;
     void RenderCapture(Canvas& c, int y, int bottom) const;
+    int  CabMarks(Canvas& c, int x, float cy) const;
     void RenderPresetChange(Canvas& c) const;
     void RenderPresetList(Canvas& c) const;
     void RenderBigBypass(Canvas& c) const;

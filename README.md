@@ -65,7 +65,9 @@
 > ampli + cassa, pedale, preamp, IR), dal `gear_type` del `.nam` (`amp_cab`, `amp_pedal_cab` = con cassa) o dal
 > gear del tono TONE3000 (`full-rig` = con cassa). La pagina lo scrive accanto al blocco e segnala
 > "DOPPIA CASSA" quando una capture ampli + cassa è seguita da un IR di cassa (o da un'altra ampli + cassa);
-> l'app avvisa già quando si compone la catena.
+> l'app avvisa già quando si compone la catena. In PLAY, accanto al codice del preset, un cono di cassa verde
+> indica una capture ampli + cassa e un cono magenta con "IR" un IR di cassa nel blocco 2; con due casse
+> entrambi diventano rossi, in bypass grigi (schermate `39x_cab_*`).
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs
 [Neural Amp Modeler A2](https://www.tone3000.com/blog/introducing-neural-amp-modeler-nam-architecture-2-a2)
