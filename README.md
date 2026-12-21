@@ -45,7 +45,7 @@
 > **Facce d'ampli a schermo intero (firmware 0.9).** Lo stesso numero dell'icona sceglie anche una faccia
 > 320×240 (`model_faces.cpp`, fatta da `tools/make_faces.py`): 8 ampli, cassa 4×12, overdrive, distorsore,
 > fuzz, boost e preamp rack. Ogni faccia è uno sfondo fisso a 256 colori compresso in deflate (circa 35 KB,
-> 498 KB per tutte e 14), con tolex o scatola, tela, pannello, targhetta, solco dei misuratori e corpo delle
+> 474 KB per tutte e 14), con tolex o scatola, tela, pannello, targhetta, solco dei misuratori e corpo delle
 > manopole; all'avvio il firmware decomprime in SDRAM quelle usate dalla libreria (`tinf/`, licenza zlib). In
 > PLAY la faccia riempie lo schermo, senza cornice: sopra si disegnano solo indici delle manopole (E1, E2, E3:
 > GAIN, VOL, PRE; con E2 tenuto BASS, MID, TRE), codice, badge, nome e modello nella targhetta, misuratori

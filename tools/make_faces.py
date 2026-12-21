@@ -334,8 +334,8 @@ FACES = [
          panel=('black', (30, 30, 32)), knob='chrome', tick=(220, 220, 220), lab=(236, 236, 236),
          edge=(180, 182, 186)),
     dict(key='orange', kind=AMP, name='Brit Orange', model='Britannico arancione',
-         tolex=(226, 112, 28), grille=('weave', (206, 194, 162)), piping=(242, 238, 228),
-         panel=('flat', (234, 229, 216)), knob='pedal', tick=(40, 38, 34), lab=(34, 30, 26),
+         tolex=(230, 112, 26), tolex_style='smooth', grille=('weave', (206, 194, 162)),
+         piping=(242, 238, 228), panel=('solid', (246, 245, 242)), knob='pedal', tick=(40, 38, 34), lab=(34, 30, 26),
          edge=(236, 230, 216)),
     dict(key='od', kind=PED, name='Lead Solo', model='Overdrive verde', body=(40, 150, 84), knob='pedal'),
     dict(key='dist', kind=PED, name='Ritmica', model='Distorsore arancio', body=(232, 120, 28), knob='pedal'),
@@ -362,7 +362,13 @@ def strip_y(f):
 
 def amp_bg(f, img):
     k = f['key']
-    img[:] = tweed_tex(10) if f['tolex'] == 'tweed' else tolex(10, f['tolex'])
+    if f['tolex'] == 'tweed':
+        img[:] = tweed_tex(10)
+    elif f.get('tolex_style') == 'smooth':  # vinile liscio, goffratura appena accennata
+        sh = shade(noise(10, 0.8) * 0.35, 1.0)
+        img[:] = rgb(f['tolex'])[None, None] * (0.93 + 0.09 * sh)[..., None]
+    else:
+        img[:] = tolex(10, f['tolex'])
     g = (10, 9, W - 10, 108)
     gm = mask_rr(g, 6)
     kind = f['grille'][0]
@@ -400,6 +406,8 @@ def amp_bg(f, img):
         diag = 0.10 * np.exp(-(((xx / S) - 0.9 * (yy / S) - 40) / 30) ** 2)   # colpo di luce obliquo
         v = np.clip(env + diag, 0, 1.2)
         pan = np.stack([v * 236, v * 238, v * 244], -1) + 1.5 * noise(34, 0.6)[..., None]
+    elif pk[0] == 'solid':  # bianco pieno, senza grana
+        pan = np.broadcast_to(rgb(pk[1])[None, None], (HH, WW, 3)).copy()
     elif pk[0] == 'flat':
         pan = rgb(pk[1])[None, None] * (1 + 0.05 * noise(32, 0.8) + 0.05 * noise(33, 12))[..., None]
     else:
