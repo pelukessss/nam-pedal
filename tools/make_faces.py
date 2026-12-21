@@ -3,7 +3,8 @@
 make_faces.py — full-screen amp faces for the PLAY screen.
 
 One face per built-in picture (app/src/lib/builtinIcons.ts, same numbers): the
-7 amp styles, the 4x12 cab, the four pedals and the preamp rack. Each face is
+7 amp styles, the 4x12 cab, the four pedals, the preamp rack and the orange
+British head. Each face is
 the fixed 320x240 background of PLAY: tolex or enclosure, grille cloth, panel,
 name plate, meter groove and the knob bodies with their shadows and highlights.
 It is drawn at 2x with numpy, reduced to 320x240, quantized to 256 colours and
@@ -332,6 +333,10 @@ FACES = [
          tolex=(30, 30, 30), grille=('wheat',), piping=(236, 226, 200),
          panel=('black', (30, 30, 32)), knob='chrome', tick=(220, 220, 220), lab=(236, 236, 236),
          edge=(180, 182, 186)),
+    dict(key='orange', kind=AMP, name='Brit Orange', model='Britannico arancione',
+         tolex=(230, 112, 26), tolex_style='smooth', grille=('weave', (206, 194, 162)),
+         piping=(242, 238, 228), panel=('solid', (246, 245, 242)), knob='pedal', tick=(40, 38, 34), lab=(34, 30, 26),
+         edge=(236, 230, 216)),
     dict(key='od', kind=PED, name='Lead Solo', model='Overdrive verde', body=(40, 150, 84), knob='pedal'),
     dict(key='dist', kind=PED, name='Ritmica', model='Distorsore arancio', body=(232, 120, 28), knob='pedal'),
     dict(key='fuzz', kind=PED, name='Fuzz Lead', model='Fuzz rosso', body=(196, 32, 40), knob='chrome'),
@@ -342,7 +347,7 @@ FACES = [
 
 # Picture number (BuiltinIcon.num) of each face, in FACES order.
 NUMS = {'plexi': 1, 'brit80': 2, 'blackface': 3, 'tweed': 4, 'blonde': 5, 'topboost': 6, 'highgain': 7,
-        'cab': 8, 'od': 9, 'dist': 10, 'fuzz': 11, 'boost': 12, 'rack': 13}
+        'cab': 8, 'od': 9, 'dist': 10, 'fuzz': 11, 'boost': 12, 'rack': 13, 'orange': 14}
 KIND_CODE = {AMP: 0, CAB: 0, PED: 1, RACK: 2}
 DEFAULT_LABEL = (240, 250, 242)
 
@@ -357,7 +362,13 @@ def strip_y(f):
 
 def amp_bg(f, img):
     k = f['key']
-    img[:] = tweed_tex(10) if f['tolex'] == 'tweed' else tolex(10, f['tolex'])
+    if f['tolex'] == 'tweed':
+        img[:] = tweed_tex(10)
+    elif f.get('tolex_style') == 'smooth':  # vinile liscio, goffratura appena accennata
+        sh = shade(noise(10, 0.8) * 0.35, 1.0)
+        img[:] = rgb(f['tolex'])[None, None] * (0.93 + 0.09 * sh)[..., None]
+    else:
+        img[:] = tolex(10, f['tolex'])
     g = (10, 9, W - 10, 108)
     gm = mask_rr(g, 6)
     kind = f['grille'][0]
@@ -395,6 +406,8 @@ def amp_bg(f, img):
         diag = 0.10 * np.exp(-(((xx / S) - 0.9 * (yy / S) - 40) / 30) ** 2)   # colpo di luce obliquo
         v = np.clip(env + diag, 0, 1.2)
         pan = np.stack([v * 236, v * 238, v * 244], -1) + 1.5 * noise(34, 0.6)[..., None]
+    elif pk[0] == 'solid':  # bianco pieno, senza grana
+        pan = np.broadcast_to(rgb(pk[1])[None, None], (HH, WW, 3)).copy()
     elif pk[0] == 'flat':
         pan = rgb(pk[1])[None, None] * (1 + 0.05 * noise(32, 0.8) + 0.05 * noise(33, 12))[..., None]
     else:

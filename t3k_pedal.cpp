@@ -1151,9 +1151,9 @@ static void InitModelIcons()
 
 // Full-screen faces for PLAY (model_faces.cpp): the bank's picture number
 // picks the face too. The faces the library uses are inflated into SDRAM at
-// boot, one slot per face (75 KB each, 975 KB for all 13), and shared by the
+// boot, one slot per face (75 KB each, 1 MB for all 14), and shared by the
 // models that use the same one.
-static constexpr int        kFaceSlots = 13;
+static constexpr int        kFaceSlots = 14;
 static uint8_t DSY_SDRAM_BSS face_px[kFaceSlots][kFaceW * kFaceH];
 static const ModelFace*     face_slot[kFaceSlots];
 static int                  model_face[kMaxModels]; // slot, or -1

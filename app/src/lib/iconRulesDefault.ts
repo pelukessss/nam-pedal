@@ -27,7 +27,6 @@ const ROWS: Row[] = [
   ['brit-plexi', AMP, 95, '1959, 1959slp, 1959hw, 1959rr, 1959 slp, 1959 hw, slp', 'bassman, fender, gibson, champ, tweed, deluxe, les paul, 5f6, 5f6a'],
   ['brit-plexi', AMP, 95, 'bluesbreaker, blues breaker, 1962, 1962hw, jtm45 combo', 'fender, pedal'],
   ['brit-plexi', AMP, 100, 'hiwatt*, dr103, dr 103, dr504, dr 504, custom 100, custom 50, dr201, sa212'],
-  ['brit-plexi', AMP, 95, 'orange or*, or120, or100, or50, or15, orange graphic, graphic 120, overdrive 120, pics only, ad30, ad 30'],
   ['brit-plexi', AMP, 95, 'laney supergroup, supergroup, la100bl, la 100bl, klipp, sound city, park 75, park 50, selmer'],
   ['brit-plexi', AMP, 95, 'trainwreck*, liverpool, metropoulos, germino, ceriatone, mojotone, ceriatone 50, plexi clone'],
   ['brit-plexi', AMP, 95, 'suhr sl68, sl68, sl 68, badger, suhr badger, smallbox, small box, friedman smallbox, pink taco'],
@@ -39,7 +38,6 @@ const ROWS: Row[] = [
   ['brit-80s', AMP, 100, 'friedman be*, be100, be 100, be50, be 50, be deluxe, brown eye, browneye, hbe, dirty shirley, friedman jj, jj junior, runt, buxom betty, steve stevens, jake e lee'],
   ['brit-80s', AMP, 100, 'bogner shiva, shiva, ecstasy, bogner ecstasy, goldfinger, helios, 101b, 3534'],
   ['brit-80s', AMP, 100, 'laney aor, aor, gh100l, gh50l, gh100, gh50, vh100r, tt100'],
-  ['brit-80s', AMP, 95, 'dual terror, tiny terror, micro terror, jim root terror, orange terror, cr120, crush pro'],
   ['brit-80s', AMP, 95, 'cornford, carol ann, triptik, mojave scorpion, 3 monkeys, three monkeys, bad monkey amp, jet city 20, jca*'],
   ['brit-80s', AMP, 90, 'friedman, bogner, laney, hot rodded plexi, hot plexi, modded marshall, modded 800, cameron, ccv, atomica, naylor'],
   ['brit-80s', AMP, 60, 'marshall, marshal'],
@@ -69,6 +67,10 @@ const ROWS: Row[] = [
   ['brit-topboost', AMP, 100, 'matchless*, dc30, dc 30, c30, chieftain, spitfire, lightning, independence, clubman, hc30, bad cat*, black cat 30, hot cat, morgan ac20, morgan sw, dr z*, drz, maz 18, maz 38, maz18, maz38, z wreck, zwreck, night train, nighttrain, lionheart, l5t, laney l5, budda, superdrive 18, 65amps, 65 amps, divided by 13, divided 13, d13, rsa23, jrt, tone king falcon'],
   ['brit-topboost', AMP, 70, 'vox*, el84, class a, chime'],
 
+  // --- British orange: the orange-covered heads, from the 70s to the Rockerverb
+  ['brit-orange', AMP, 105, 'orange or*, or120, or100, or80, or50, or30, or15, or 15, orange graphic, graphic 120, overdrive 120, pics only, ad30, ad 30, ad50, ad140, ad200, rockerverb*, rocker 15, rocker 30, rocker 32, thunderverb, dark terror, dual terror, tiny terror, micro terror, jim root terror, orange terror, th30, th100, ob1, cr120, crush pro, matamp'],
+  ['brit-orange', AMP, 60, 'orange'],
+
   // --- Modern high gain -------------------------------------------------------
   ['modern-high-gain', AMP, 105, '5150*, 6505*, 6534*, 5153*, evh*, invective, xxx, triple xxx, jsx, butcher, ultra plus, vtm, peavey 6505, block letter'],
   ['modern-high-gain', AMP, 105, 'rectifier*, recto*, dual rec, triple rec, single rec, mini rec, dual rectifier, triple rectifier, roadster, road king, roadking, rectoverb, rect o verb, rectifier verb, stiletto, f50, f100, mark iic*, mark ii*, mark iii, mark iv, mark v, mark vii, mark 2, mark 3, mark 4, mark 5, mark 7, iic, iic plus, c plus, mark five, jp2c, jp 2c, jp2c*, triple crown, tc50, tc100, badlander, boogie mark, five fifty, electra dyne, transatlantic, ta30'],
@@ -76,7 +78,7 @@ const ROWS: Row[] = [
   ['modern-high-gain', AMP, 105, 'diezel*, vh4, vh 4, herbert, hagen, vhx, d moll, dmoll, einstein, vh micro, vh4 pedal'],
   ['modern-high-gain', AMP, 105, 'engl*, powerball, fireball, engl savage, invader, ironball, blackmore, steve morse, e650, e645, e670, e765, e606, gigmaster, screamer 50, engl special edition, retro tube'],
   ['modern-high-gain', AMP, 105, 'uberschall, uber schall, ubershall, bogner uber, krank*, krankenstein, randall*, satan, kh103, rm100, rm4, warhead, thrasher, splawn*, nitro, quickrod, quick rod, super stock, revv*, revv generator, revv d20, revv g20, fortin*, natas, meshuggah, sigil, framus dragon'],
-  ['modern-high-gain', AMP, 105, 'hughes kettner, triamp, grandmeister, coreblade, switchblade, tubemeister, black spirit, prs archon, archon, mt15, mt 15, mt100, mt 100, victory kraken, kraken, sheriff, rockerverb*, dark terror, thunderverb, rocker 30, ironheart, irt*, bugera, 6262, 6260, 333xl, driftwood, purple nightmare, granophyre, omega granophyre, egnater, tourmaster, tweaker, blackstar*, ht5, series one, jet city, peavey, mesa, boogie, evh 5150iii, ampeg vh140, vh140c, line 6 spider'],
+  ['modern-high-gain', AMP, 105, 'hughes kettner, triamp, grandmeister, coreblade, switchblade, tubemeister, black spirit, prs archon, archon, mt15, mt 15, mt100, mt 100, victory kraken, kraken, sheriff, ironheart, irt*, bugera, 6262, 6260, 333xl, driftwood, purple nightmare, granophyre, omega granophyre, egnater, tourmaster, tweaker, blackstar*, ht5, series one, jet city, peavey, mesa, boogie, evh 5150iii, ampeg vh140, vh140c, line 6 spider'],
   ['modern-high-gain', AMP, 40, 'metal, djent, thall, high gain, higain, hi gain, chug, death metal, metalcore, deathcore, thrash, nu metal, shred, br00tal, brutal'],
 
   // --- Cabinets (IRs and cab-only captures) -----------------------------------

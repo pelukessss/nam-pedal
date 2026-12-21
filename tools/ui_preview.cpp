@@ -4,7 +4,7 @@
 // PLAY shots of P01 show it and the others show the text alone.
 //
 // The 3xx shots show the full-screen faces (model_faces.cpp): PLAY on each
-// of the 13, then bank B (EQ), bypass, scrolling, an edit and long names.
+// of the 14, then bank B (EQ), bypass, scrolling, an edit and long names.
 //
 //   gcc -c -O2 tinf/tinflate.c -o /tmp/tinflate.o
 //   g++ -std=c++17 -I. -IlibDaisy/src tools/ui_preview.cpp ui.cpp canvas.cpp
@@ -41,27 +41,28 @@ static void MakeIcon()
 static bool            all_icons = false; // the two-line PLAY shots give every model the picture
 static const uint16_t* Icon(int i) { return (i == 0 || all_icons) ? icons[i % 4] : nullptr; }
 
-// Faces: model k of the face shots uses face k + 1 (the 13 built-in pictures).
-static uint8_t face_px[13][kFaceW * kFaceH];
+// Faces: model k of the face shots uses face k + 1 (the built-in pictures).
+constexpr int  kFaces = 14;
+static uint8_t face_px[kFaces][kFaceW * kFaceH];
 static bool    faces_ok = true;
 static void    MakeFaces()
 {
-    for(int i = 0; i < 13; i++)
+    for(int i = 0; i < kFaces; i++)
         faces_ok = InflateModelFace(*FindModelFace(i + 1), face_px[i]) && faces_ok;
 }
 static FaceView FaceAt(int i)
 {
-    if(i < 0 || i >= 13)
+    if(i < 0 || i >= kFaces)
         return {nullptr, nullptr};
     return {FindModelFace(i + 1), face_px[i]};
 }
 static const char* FaceModel(int i)
 {
-    static const char* const names[13]
+    static const char* const names[kFaces]
         = {"Plexi 1968",       "Britannico anni 80", "Blackface clean", "Tweed crunch", "Blonde clean",
            "Top boost",        "High gain moderno",  "Cassa 4x12 V30",  "Overdrive verde", "Distorsore arancio",
-           "Fuzz rosso",       "Clean boost",        "Preamp rack"};
-    return names[i % 13];
+           "Fuzz rosso",       "Clean boost",        "Preamp rack",     "Testata arancione"};
+    return names[i % kFaces];
 }
 
 static void Save(const Canvas& c, const std::string& path)
@@ -230,20 +231,20 @@ int main(int argc, char** argv)
             Preset ps[kNumPresets];
             for(int i = 0; i < kNumPresets; i++)
             {
-                ps[i]          = Preset::Default(i, 13);
+                ps[i]          = Preset::Default(i, kFaces);
                 ps[i].color    = i % kNumColors;
-                ps[i].model[0] = (uint8_t)(i == preset ? face : (face + i) % 13);
+                ps[i].model[0] = (uint8_t)(i == preset ? face : (face + i) % kFaces);
                 snprintf(ps[i].name, sizeof(ps[i].name), "%s", names[i]);
             }
             snprintf(ps[preset].name, sizeof(ps[preset].name), "%s", name);
             ps[preset].gain   = (int8_t)(face % 2 ? 6 : -4);
             ps[preset].volume = -2;
             ps[preset].bass = 3, ps[preset].mid = -2, ps[preset].treble = 5;
-            u.Init(13, FaceModel, now);
+            u.Init(kFaces, FaceModel, now);
             u.SetModelFaces(FaceAt);
             u.Restore(ps, Globals(), preset);
         };
-        for(int k = 0; k < 13; k++)
+        for(int k = 0; k < kFaces; k++)
         {
             Ui u;
             face_ui(u, k, k % kNumPresets, names[k % 8]);
@@ -272,6 +273,7 @@ int main(int argc, char** argv)
             {"/355_face_rack_modified.ppm", 12, "Studio", 4},
             {"/356_face_topboost_long_name.ppm", 5, "Crunch britannico 2026 A", 5},
             {"/357_face_fuzz_long_word.ppm", 10, "WWWWWWWWWWWWWWWWWWWWWWWW", 5},
+            {"/358_face_orange_bypass.ppm", 13, "Brit Orange", 1},
         };
         for(const Case& cs : cases)
         {
