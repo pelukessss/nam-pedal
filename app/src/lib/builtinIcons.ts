@@ -208,6 +208,12 @@ export const BUILTIN_ICONS: BuiltinIcon[] = [
       <rect x="400" y="226" width="40" height="18" rx="4" fill="#e8b83a"/>
       <circle cx="420" cy="290" r="10" fill="#e62828"/>`,
   },
+  {
+    num: 14,
+    id: 'brit-orange',
+    label: 'Britannico arancione',
+    svg: head({ cover: '#e8761e', piping: '#f2eee4', grille: 'basket', panel: '#efeae0', panelEdge: '#b9b2a2', knobs: 'chrome', nKnobs: 6 }),
+  },
 ];
 
 /** Pictures by the number the bank and the firmware use. */
