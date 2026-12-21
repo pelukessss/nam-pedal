@@ -59,6 +59,10 @@ jobs:
 
       - run: npm ci
 
+      # The default icon rules still give the expected picture for known gear.
+      - name: Check icon rules
+        run: node scripts/verify-icon-rules.ts
+
       # libDaisy only, for its bootloader binary (core/dsy_bootloader_*.bin).
       - name: Check out libDaisy
         working-directory: ${{ github.workspace }}

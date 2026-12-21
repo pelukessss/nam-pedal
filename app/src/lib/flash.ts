@@ -35,6 +35,12 @@ export interface Preset {
   name?: string;
   /** Picture for PLAY: id of one of the built-in pictures (builtinIcons.ts); absent = none. */
   icon?: string;
+  /**
+   * 'auto': the picture follows the icon rules (iconRules.ts); 'manual':
+   * chosen by hand, kept as is (none included). Absent: auto until a picture
+   * is set, so entries from before the rules keep theirs.
+   */
+  iconMode?: 'auto' | 'manual';
 }
 export type BlockKind = 'nam' | 'nam2' | 'ir';
 export type NamKind = 'nam' | 'nam2';

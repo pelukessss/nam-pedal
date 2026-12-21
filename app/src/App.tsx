@@ -27,6 +27,10 @@ import { FlashDialog } from './components/FlashDialog';
 import { FirmwareDialog } from './components/FirmwareDialog';
 import { Spinner } from './components/Spinner';
 import { IconPicker } from './components/IconPicker';
+import { IconRulesDialog } from './components/IconRulesDialog';
+import { autoIcon, isAutoIcon, isDefaultRuleSet, loadRuleSet, normalizeRuleSet, saveRuleSet } from './lib/iconRules';
+import type { IconRuleSet } from './lib/iconRules';
+import { iconById } from './lib/builtinIcons';
 
 // This load may be TONE3000 redirecting back from login or the tone browser.
 // Consume it once at module load (StrictMode runs effects twice).
@@ -46,6 +50,8 @@ const SELECT_OPTIONS: Record<Slot, OAuthOptions> = {
 // The last session's library and presets come back from localStorage (without
 // the parsed .nam, which is fetched again on entering).
 const restored = loadState();
+
+const isIcon = (id: string) => !!iconById(id);
 
 const presetLabel = (i: number, ch: number) => `P${String(i + 1).padStart(2, '0')} CH ${ch}`;
 
@@ -74,6 +80,9 @@ export default function App() {
   const [firmwareOpen, setFirmwareOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Rules that pick each entry's picture from its captures (lib/iconRules.ts).
+  const [iconRules, setIconRules] = useState<IconRuleSet>(loadRuleSet);
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   // Any change to the library means the pedal no longer has it.
   const changeLibrary = (fn: (prev: Preset[]) => Preset[]) => {
@@ -88,6 +97,26 @@ export default function App() {
     () => saveState({ models: presets, selected, pedal, libraryOnPedal, previewInput }),
     [presets, selected, pedal, libraryOnPedal, previewInput],
   );
+
+  useEffect(() => saveRuleSet(iconRules), [iconRules]);
+
+  // Entries that follow the rules get their picture again whenever a capture,
+  // its .nam metadata or the rules change. A changed picture is a change to
+  // the library: the pedal shows it only after the next write.
+  useEffect(() => {
+    let changed = false;
+    const next = presets.map((p) => {
+      if (!isAutoIcon(p)) return p;
+      const icon = autoIcon(p, iconRules, isIcon)?.icon;
+      if (icon === p.icon && p.iconMode === 'auto') return p;
+      if (icon !== p.icon) changed = true;
+      return { ...p, icon, iconMode: 'auto' as const };
+    });
+    if (next.some((p, i) => p !== presets[i])) {
+      setPresets(next);
+      if (changed) setLibraryOnPedal(false);
+    }
+  }, [presets, iconRules]);
 
   // Download and validate a .nam; store the parsed JSON on the block or report why not.
   const checkNam = async (i: number, kind: NamKind, model: Model) => {
@@ -130,8 +159,12 @@ export default function App() {
       const { presets: resolved, selected: current, warnings } = await resolvePedalBank(bank, t3kClient);
       // Firmware before 0.8 reports no pictures: keep the ones chosen here
       // for the same chains.
-      const icons = new Map(presets.filter((p) => p.icon).map((p) => [entryKey(p), p.icon]));
-      const synced = resolved.map((p) => (p.icon || !icons.has(entryKey(p)) ? p : { ...p, icon: icons.get(entryKey(p)) }));
+      // The choice between automatic and by hand stays with the chain too.
+      const local = new Map(presets.map((p) => [entryKey(p), p]));
+      const synced = resolved.map((p) => {
+        const mine = local.get(entryKey(p));
+        return mine ? { ...p, icon: p.icon || mine.icon, iconMode: mine.iconMode } : p;
+      });
       setPresets(synced);
       setSelected(current);
       setBlock('nam');
@@ -204,7 +237,8 @@ export default function App() {
       const f = await getLocalFile(id);
       if (f) files.push({ id, name: f.name, data: toBase64(f.bytes) });
     }
-    const backup = { app: 'nam-pedal', version: 1, date: new Date().toISOString(), models: presets.map(stripModel), pedal, files };
+    const backup = { app: 'nam-pedal', version: 1, date: new Date().toISOString(), models: presets.map(stripModel), pedal, files,
+      iconRules: isDefaultRuleSet(iconRules) ? undefined : iconRules };
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 1)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -225,6 +259,7 @@ export default function App() {
       setPresets(models);
       setSelected(0);
       setPedal(normalizePedal(backup.pedal));
+      if (backup.iconRules) setIconRules(normalizeRuleSet(backup.iconRules));
       setLibraryOnPedal(false);
       checkPending(models);
       setNotice('Backup caricato. Scrivi la libreria e poi i preset per portarli sul pedale.');
@@ -429,7 +464,10 @@ export default function App() {
                 </label>
                 <IconPicker
                   preset={preset}
-                  onChange={(icon) => updatePreset(selected, (p) => ({ ...p, icon }))}
+                  choice={autoIcon(preset, iconRules, isIcon)}
+                  onChange={(icon) => updatePreset(selected, (p) => ({ ...p, icon, iconMode: 'manual' }))}
+                  onAuto={() => updatePreset(selected, (p) => ({ ...p, iconMode: 'auto' }))}
+                  onRules={() => setRulesOpen(true)}
                 />
                 <Chain
                   preset={preset}
@@ -507,6 +545,7 @@ export default function App() {
       )}
 
       {flashOpen && <FlashDialog presets={presets} onClose={() => setFlashOpen(false)} onDone={() => setLibraryOnPedal(true)} />}
+      {rulesOpen && <IconRulesDialog rules={iconRules} onChange={setIconRules} onClose={() => setRulesOpen(false)} />}
       {firmwareOpen && firmware && <FirmwareDialog manifest={firmware} onClose={() => setFirmwareOpen(false)} />}
     </>
   );

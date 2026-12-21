@@ -547,3 +547,31 @@ aside.card .btn-block + .btn-block { margin-top: 8px; }
 .icon-choice.active { border-color: var(--yellow); }
 .lib-icon { width: 28px; height: 28px; flex: none; border-radius: 5px; }
 .lib-icon.empty { border: 1px dashed rgba(235, 235, 245, 0.25); box-sizing: border-box; }
+
+/* Icon rules dialog */
+.dialog-wide { width: min(860px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow-y: auto; gap: 12px; }
+.rules-test { display: flex; flex-direction: column; gap: 6px; }
+.rules-test-row, .rules-toolbar { display: flex; gap: 8px; align-items: center; }
+.rules-test-row .input:first-child, .rules-toolbar .input { flex: 1; min-width: 0; }
+.rules-test-result { display: flex; gap: 8px; align-items: center; }
+.rules-details summary { cursor: pointer; }
+.rules-table-wrap { overflow-x: auto; margin-top: 8px; }
+.rules-fallback { border-collapse: collapse; font-size: 12px; }
+.rules-fallback th, .rules-fallback td { padding: 3px 4px; text-align: left; white-space: nowrap; }
+.rules-fallback th { color: var(--muted); font-weight: 400; }
+.rule-icon { display: inline-flex; align-items: center; gap: 6px; }
+.rule-icon img, .rule-icon-empty { width: 28px; height: 28px; border-radius: 5px; flex: none; }
+.rule-icon-empty { border: 1px dashed rgba(235, 235, 245, 0.25); box-sizing: border-box; }
+.rule-icon select { max-width: 190px; height: 30px; font-size: 12px; }
+.rules-fallback .rule-icon select { max-width: 120px; }
+.rules-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.rule { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.rule.off { opacity: var(--off); }
+.rule-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rule-check input { width: 16px; height: 16px; }
+.rule-gear { display: inline-flex; gap: 4px; }
+.chip { height: 24px; padding: 0 8px; border-radius: 12px; border: 1px solid var(--border); background: none; color: var(--muted); font-size: 11px; cursor: pointer; }
+.chip.active { border-color: var(--yellow); color: var(--text); }
+.rule-words { resize: vertical; height: auto; min-height: 60px; color: var(--text); padding: 6px 8px; font-size: 12px; font-family: var(--mono); }
+.rule-exclude { font-size: 12px; }
+.rule-head .input-unit { margin-left: auto; }
