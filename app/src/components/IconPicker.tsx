@@ -1,10 +1,11 @@
 // Picture of a library entry for the pedal's PLAY screen: one of the
 // built-in pictures (lib/builtinIcons.ts), which the firmware carries too, or
-// none. The bank stores only its number. By default the icon rules
+// none. The bank stores only its number, which also picks the full-screen
+// amp face PLAY shows (in colour with the effect on, in greys in bypass). By default the icon rules
 // (lib/iconRules.ts) pick it from the captures; choosing one here keeps it.
 import { ImageOff, ListChecks, Wand2 } from 'lucide-react';
 import type { Preset } from '../lib/flash';
-import { BUILTIN_ICONS, builtinUrl, iconById } from '../lib/builtinIcons';
+import { BUILTIN_ICONS, builtinUrl, faceUrl, iconById } from '../lib/builtinIcons';
 import type { IconChoice } from '../lib/iconRules';
 import { FIELD_LABEL, isAutoIcon } from '../lib/iconRules';
 
@@ -35,7 +36,7 @@ export function IconPicker({ preset, choice, onChange, onAuto, onRules }: Props)
   const suggested = iconById(choice?.icon);
   return (
     <div className="param icon-field">
-      <span className="label">Icona sul pedale (schermata PLAY)</span>
+      <span className="label">Icona e faccia sul pedale (schermata PLAY)</span>
       <div className="icon-row">
         {current ? <img className="icon-preview" src={builtinUrl(current)} alt="" /> : <div className="icon-preview empty" />}
         <div className="icon-side">
@@ -67,6 +68,15 @@ export function IconPicker({ preset, choice, onChange, onAuto, onRules }: Props)
           </div>
         </div>
       </div>
+      {current && (
+        <figure className="face-preview">
+          <img src={faceUrl(current)} alt={`Faccia ${current.label}`} width={320} height={240} />
+          <figcaption className="muted small">
+            Faccia a schermo intero: le tre manopole sono E1, E2, E3 (GAIN, VOL, PRE; con E2 tenuto BASS, MID,
+            TRE). In bypass il pedale la mostra in grigi.
+          </figcaption>
+        </figure>
+      )}
       <div className="icon-grid" role="radiogroup" aria-label="Icone">
         {BUILTIN_ICONS.map((icon) => (
           <button

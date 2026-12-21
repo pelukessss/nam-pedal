@@ -41,6 +41,18 @@
 > sceglie l'app, oppure `pack_models.py` con `NOME:modello.nam#brit-plexi` (nome o numero). Il comando `'B'`
 > riporta il numero (`icon=`), così "Leggi dal pedale" le ritrova. Prova al computer: `tools/ui_preview.cpp`
 > (schermate `21_*` con icona, `22_*` senza).
+>
+> **Facce d'ampli a schermo intero (firmware 0.9).** Lo stesso numero dell'icona sceglie anche una faccia
+> 320×240 (`model_faces.cpp`, fatta da `tools/make_faces.py`): 7 ampli, cassa 4×12, overdrive, distorsore,
+> fuzz, boost e preamp rack. Ogni faccia è uno sfondo fisso a 256 colori compresso in deflate (circa 35 KB,
+> 454 KB per tutte e 13), con tolex o scatola, tela, pannello, targhetta, solco dei misuratori e corpo delle
+> manopole; all'avvio il firmware decomprime in SDRAM quelle usate dalla libreria (`tinf/`, licenza zlib). In
+> PLAY la faccia riempie lo schermo, senza cornice: sopra si disegnano solo indici delle manopole (E1, E2, E3:
+> GAIN, VOL, PRE; con E2 tenuto BASS, MID, TRE), codice, badge, nome e modello nella targhetta, misuratori
+> IN/OUT, pillola A|B e LED dei pedali. In bypass la stessa faccia è a 16 grigi (luminanza della palette con
+> dithering ordinato 4×4), senza bitmap in più, con badge BYPASS. Un modello senza icona resta con il layout
+> precedente. L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
+> `tools/ui_preview.cpp` (schermate `3xx_*`).
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs
 [Neural Amp Modeler A2](https://www.tone3000.com/blog/introducing-neural-amp-modeler-nam-architecture-2-a2)

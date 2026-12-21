@@ -76,6 +76,17 @@ class Canvas
     // dim draws it grey and dark, for bypass.
     void Image(int x, int y, int w, int h, const uint16_t* px, int r, bool dim);
 
+    // A whole-screen picture of palette indices (kWidth * kHeight bytes).
+    void Indexed(const uint8_t* px, const uint16_t* palette);
+    // The same in 16 greys, for bypass: lum is the luminance 0..255 of each
+    // palette entry; a 4x4 ordered dither keeps gradients smooth.
+    void IndexedGrey(const uint8_t* px, const uint8_t* lum);
+
+    // Anti-aliased line of the given width, round ends.
+    void Line(float x0, float y0, float x1, float y1, float width, uint16_t color);
+    // Anti-aliased disc; alpha 0..15 (15 = opaque).
+    void Disc(float cx, float cy, float r, uint16_t color, int alpha = 15);
+
     // One line of text, top of the line box at y, transparent background.
     // Returns the width drawn.
     int Text(int x, int y, const char* s, const Font& f, uint16_t color);

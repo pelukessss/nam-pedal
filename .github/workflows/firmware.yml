@@ -47,6 +47,13 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -I. tools/midi_test.cpp -o /tmp/midi_test
           /tmp/midi_test
 
+      - name: Host render of the screens and faces (every face must inflate)
+        run: |
+          gcc -c -O2 tinf/tinflate.c -o /tmp/tinflate.o
+          g++ -std=c++17 -Wall -Wextra -I. -IlibDaisy/src tools/ui_preview.cpp ui.cpp canvas.cpp fonts.cpp \
+              model_icons.cpp model_faces.cpp model_faces_inflate.cpp /tmp/tinflate.o -o /tmp/ui_preview
+          mkdir -p /tmp/screens && /tmp/ui_preview /tmp/screens
+
       # Node 24 runs the app's TypeScript check script directly.
       - uses: actions/setup-node@v4
         with:
