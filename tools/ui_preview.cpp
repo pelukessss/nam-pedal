@@ -317,6 +317,37 @@ int main(int argc, char** argv)
             {"/358_face_orange_bypass.ppm", 13, "Brit Orange", 1},
         {"/359_face_britblack_bypass.ppm", 14, "Brit Black", 1},
         };
+        // Cab marks beside the code: 0 amp + cab (green), 1 IR (magenta),
+        // 2 two cabs (red), 3 amp + cab in bypass (grey).
+        {
+            static int cab_case = 0;
+            struct Cab
+            {
+                static const ModelInfo* At(int)
+                {
+                    static ModelInfo mi;
+                    mi                  = ModelInfo{};
+                    mi.block[0].present = true;
+                    mi.block[0].chain   = cab_case == 1 ? CHAIN_AMP : CHAIN_AMP_CAB;
+                    if(cab_case == 1 || cab_case == 2)
+                        mi.block[1].present = mi.block[1].is_ir = true, mi.block[1].chain = CHAIN_IR;
+                    return &mi;
+                }
+            };
+            static const char* const files[] = {"/390_cab_ampcab.ppm", "/391_cab_ir.ppm",
+                                                "/392_cab_two_cabs.ppm", "/393_cab_bypass.ppm"};
+            for(int k = 0; k < 4; k++)
+            {
+                cab_case = k;
+                Ui u;
+                face_ui(u, k == 1 ? 6 : 0, 6, k == 1 ? "Metal" : "Brit Crunch");
+                u.SetModelInfo(Cab::At);
+                if(k == 3)
+                    ev2(u, Control::FS1, Gesture::PRESS);
+                u.Render(c, m, now);
+                Save(c, dir + files[k]);
+            }
+        }
         for(const Case& cs : cases)
         {
             Ui u;

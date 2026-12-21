@@ -1105,7 +1105,8 @@ void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
     const int pw = pedal || rack ? 256 : 240;
     const int x0 = px + 12, y0 = py + 8, tw = pw - 24;
     Code(buf, cur_);
-    c.Text(x0, y0, buf, kMono12, pc);
+    const int code_w = c.Text(x0, y0, buf, kMono12, pc);
+    CabMarks(c, x0 + code_w + 8, y0 + kMono12.height / 2.0f);
     Badge(c, px + pw - 10, y0 - 1, active_ ? (channel_ ? "CH 2" : "CH 1") : "BYPASS", kSans12B,
           active_ ? (channel_ ? kAmber : kGreen) : kOffCode);
 
@@ -1232,7 +1233,8 @@ void Ui::RenderPlay(Canvas& c, const Meters& m) const
     if(!icon)
     {
         Code(buf, cur_);
-        const int cw = c.Text(kPad, kTop + (row_h - kMono15.height) / 2, buf, kMono15, pc);
+        int       cw = c.Text(kPad, kTop + (row_h - kMono15.height) / 2, buf, kMono15, pc);
+        cw += CabMarks(c, kPad + cw + 8, kTop + row_h / 2.0f);
         const int bw = Badge(c, Canvas::kWidth - kPad, kTop, channel, kSans12B, ch_col);
         c.TextIn(kPad + cw + 8, kTop + (row_h - kSans11.height) / 2, kInnerW - cw - 16 - bw,
                  active_ ? "Effetto attivo" : "Bypass", kSans11, kDim);
@@ -1282,7 +1284,8 @@ void Ui::RenderPlay(Canvas& c, const Meters& m) const
     {
         c.Image(kPad, icon_y, kIconSize, kIconSize, icon, 8, !active_);
         Code(buf, cur_);
-        c.Text(tx, y + (row_h - kMono15.height) / 2, buf, kMono15, pc);
+        const int code_w = c.Text(tx, y + (row_h - kMono15.height) / 2, buf, kMono15, pc);
+        CabMarks(c, tx + code_w + 8, y + row_h / 2.0f);
         Badge(c, Canvas::kWidth - kPad, y, channel, kSans12B, ch_col);
         snprintf(buf, sizeof(buf), "%s%s", p.name, modified_ ? " *" : "");
         y += head_h;
@@ -1450,6 +1453,52 @@ void Ui::RenderPage(Canvas& c, const Meters& m) const
     }
 }
 
+// Cab marks beside the preset code: a green speaker cone when a NAM block
+// captured the cab too, a magenta cone with "IR" when block 2 is a cab IR;
+// both red when the chain has two cabs. Grey in bypass. Returns the width
+// drawn plus its gap (0 when there is nothing to show).
+int Ui::CabMarks(Canvas& c, int x, float cy) const
+{
+    const ModelInfo* mi = model_info_ ? model_info_(Sound().model[channel_]) : nullptr;
+    if(!mi)
+        return 0;
+    const CaptureInfo& b1  = mi->block[0];
+    const CaptureInfo& b2  = mi->block[1];
+    const bool         cab = (b1.present && b1.chain == CHAIN_AMP_CAB)
+                     || (b2.present && !b2.is_ir && b2.chain == CHAIN_AMP_CAB);
+    const bool ir  = b2.present && b2.is_ir;
+    const bool two = (b1.present && b1.chain == CHAIN_AMP_CAB) && (ir || (b2.present && b2.chain == CHAIN_AMP_CAB));
+    if(!cab && !ir)
+        return 0;
+    uint16_t green = kGreen, magenta = Hex(0xd04de0);
+    if(two)
+        green = magenta = kRed;
+    if(!active_)
+        green = Hex(0x9aa39b), magenta = Hex(0xb8b0bb);
+    const uint16_t dark = Hex(0x101210);
+    const float    r    = 7.0f;
+    auto cone = [&](float x0, uint16_t col) {
+        c.Disc(x0 + r, cy, r, col);            // frame
+        c.Disc(x0 + r, cy, r - 1.3f, dark);    // surround
+        c.Disc(x0 + r, cy, r - 2.1f, col, 8);  // cone
+        c.Disc(x0 + r, cy, 2.2f, dark);
+        c.Disc(x0 + r, cy, 1.6f, col);         // dust cap
+    };
+    int w = 0;
+    if(cab)
+    {
+        cone((float)x, green);
+        w = 18;
+    }
+    if(ir)
+    {
+        cone((float)(x + w), magenta);
+        w += 16;
+        w += c.Text(x + w, (int)(cy - kSans9B.height / 2.0f + 0.5f), "IR", kSans9B, magenta);
+    }
+    return w + 8;
+}
+
 // "Capture" page: one card per block of the channel's model, with what the
 // bank says about it (make, model, author) and the levels in its .namb.
 void Ui::RenderCapture(Canvas& c, int y, int bottom) const
@@ -1476,7 +1525,7 @@ void Ui::RenderCapture(Canvas& c, int y, int bottom) const
         };
         if(b == 1 && info && has_cab(info->block[0]) && has_cab(info->block[1])
            && (info->block[0].chain == CHAIN_AMP_CAB || info->block[1].chain == CHAIN_AMP_CAB))
-            c.Text(x + hw + 8, ly, "DOPPIA CASSA", kSans9B, kAmber);
+            c.Text(x + hw + 8, ly, "DOPPIA CASSA", kSans9B, kRed);
         ly += kSans9B.height + 2;
         if(!ci || !ci->present)
             continue;
