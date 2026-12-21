@@ -26,16 +26,15 @@ const ROWS: Row[] = [
   ['brit-plexi', AMP, 100, 'plexi*, super lead, superlead, super bass, superbass, super tremolo, jtm*, jmp, jmp 50, jmp 100, jmp50, jmp100, 1987, 1987x, 1987hw, 2245, 1974x, 2061x, 18 watt, 18w, marshall major, sv20*, sv 20, studio vintage, marshall origin, origin 20, origin 50'],
   ['brit-plexi', AMP, 95, '1959, 1959slp, 1959hw, 1959rr, 1959 slp, 1959 hw, slp', 'bassman, fender, gibson, champ, tweed, deluxe, les paul, 5f6, 5f6a'],
   ['brit-plexi', AMP, 95, 'bluesbreaker, blues breaker, 1962, 1962hw, jtm45 combo', 'fender, pedal'],
-  ['brit-plexi', AMP, 100, 'hiwatt*, dr103, dr 103, dr504, dr 504, custom 100, custom 50, dr201, sa212'],
-  ['brit-plexi', AMP, 95, 'laney supergroup, supergroup, la100bl, la 100bl, klipp, sound city, park 75, park 50, selmer'],
+  ['brit-plexi', AMP, 95, 'klipp, park 75, park 50, selmer'],
   ['brit-plexi', AMP, 95, 'trainwreck*, liverpool, metropoulos, germino, ceriatone, mojotone, ceriatone 50, plexi clone'],
-  ['brit-plexi', AMP, 95, 'suhr sl68, sl68, sl 68, badger, suhr badger, smallbox, small box, friedman smallbox, pink taco'],
+  ['brit-plexi', AMP, 95, 'suhr sl68, sl68, sl 68, badger, suhr badger'],
   ['brit-plexi', AMP, 90, 'brown sound, variac, el34 plexi, kt66, black flag'],
 
   // --- British 80s: JCM800 and the hot-rodded heads that followed ----------
   ['brit-80s', AMP, 100, 'jcm*, 2203, 2204, 2203x, 2204x, 2203kk, 2210, 2205, 4010, 4104, 4210, 2100, 2500, 2550, 2555*, silver jubilee, jubilee'],
   ['brit-80s', AMP, 100, 'dsl*, tsl*, jvm*, jmd*, sc20, studio classic, mode four, marshall 6100, 30th anniversary, kerry king'],
-  ['brit-80s', AMP, 100, 'friedman be*, be100, be 100, be50, be 50, be deluxe, brown eye, browneye, hbe, dirty shirley, friedman jj, jj junior, runt, buxom betty, steve stevens, jake e lee'],
+  ['brit-80s', AMP, 100, 'friedman be*, smallbox, small box, friedman smallbox, pink taco, be100, be 100, be50, be 50, be deluxe, brown eye, browneye, hbe, dirty shirley, friedman jj, jj junior, runt, buxom betty, steve stevens, jake e lee'],
   ['brit-80s', AMP, 100, 'bogner shiva, shiva, ecstasy, bogner ecstasy, goldfinger, helios, 101b, 3534'],
   ['brit-80s', AMP, 100, 'laney aor, aor, gh100l, gh50l, gh100, gh50, vh100r, tt100'],
   ['brit-80s', AMP, 95, 'cornford, carol ann, triptik, mojave scorpion, 3 monkeys, three monkeys, bad monkey amp, jet city 20, jca*'],
@@ -47,6 +46,8 @@ const ROWS: Row[] = [
   ['us-blackface', AMP, 100, 'blackface*, black face, bf, silverface*, silver face, sf, ab763, aa763, aa1069, ab568, ab165, aa864, aa964, bassman 50, bassman 100, bassman 135, bassman ten'],
   ['us-blackface', AMP, 100, 'hot rod deluxe, hotrod deluxe, hot rod deville, hotrod deville, hrd, blues junior, blues jr, bluesjr, tonemaster, tone master, pro junior, champion*, frontman, cyber twin, mustang'],
   ['us-blackface', AMP, 100, 'dumble, ods, overdrive special, steel string singer, sss, two rock, tworock, bludotone, fuchs, ods100, ods 100, odr, zinky, alessandro, carr, carr skylark, tone king, imperial, headstrong, lil king'],
+  // --- British heads with a black front panel ------------------------------
+  ['brit-black', AMP, 100, 'hiwatt*, dr103, dr 103, dr504, dr 504, custom 100, custom 50, dr201, sa212, sound city, laney supergroup, supergroup, la100bl, la 100bl'],
   ['us-blackface', AMP, 100, 'jazz chorus, jc120, jc 120, jc40, jc 40, jc22, roland jc, roland cube, polytone, acoustic 360, lone star, lonestar, mesa lonestar'],
   ['us-blackface', AMP, 100, 'ampeg*, svt*, b15*, b 15, portaflex, v4b, gemini, reverberocket, ampeg vt22, vt40'],
   ['us-blackface', AMP, 70, 'twin, deluxe, princeton, vibrolux, super, pro, bandmaster, clean american', 'tweed, blonde, brown, 5e3, 5f, 6g'],

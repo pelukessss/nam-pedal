@@ -27,8 +27,8 @@
 > le tagliava.
 >
 > **Icone dei modelli e PLAY su due righe (firmware 0.7, icone integrate dal firmware 0.8).** Ogni modello della
-> libreria può avere una delle 14 icone 96×96 del firmware (`model_icons.cpp`: 8 stili d'ampli classici richiamati
-> da tolex, tela e pannello, senza marchi; cassa 4×12; overdrive, distorsore, fuzz, boost; preamp rack). Il banco
+> libreria può avere una delle 15 icone 96×96 del firmware (`model_icons.cpp`: 9 stili d'ampli classici richiamati
+> da tolex, tela e pannello, senza marchi; cabinet; overdrive, distorsore, fuzz, boost; preamp rack). Il banco
 > ne salva solo il numero, un byte per voce in una tabella indicata dalle parole 3-4 dell'intestazione ("ICID" e
 > offset); il banco resta alla versione 2 e i firmware precedenti la ignorano. Le icone sono disegnate in SVG
 > nell'app (`app/src/lib/builtinIcons.ts`) e convertite da `tools/make_icons.py` (Chromium via Playwright e
@@ -43,9 +43,9 @@
 > (schermate `21_*` con icona, `22_*` senza).
 >
 > **Facce d'ampli a schermo intero (firmware 0.9).** Lo stesso numero dell'icona sceglie anche una faccia
-> 320×240 (`model_faces.cpp`, fatta da `tools/make_faces.py`): 8 ampli, cassa 4×12, overdrive, distorsore,
+> 320×240 (`model_faces.cpp`, fatta da `tools/make_faces.py`): 9 ampli, cabinet, overdrive, distorsore,
 > fuzz, boost e preamp rack. Ogni faccia è uno sfondo fisso a 256 colori compresso in deflate (circa 35 KB,
-> 474 KB per tutte e 14), con tolex o scatola, tela, pannello, targhetta, solco dei misuratori e corpo delle
+> 506 KB per tutte e 15), con tolex o scatola, tela, pannello, targhetta, solco dei misuratori e corpo delle
 > manopole; all'avvio il firmware decomprime in SDRAM quelle usate dalla libreria (`tinf/`, licenza zlib). In
 > PLAY la faccia riempie lo schermo, senza cornice: sopra si disegnano solo indici delle manopole (E1, E2, E3:
 > GAIN, VOL, PRE; con E2 tenuto BASS, MID, TRE), codice, badge, nome e modello nella targhetta, misuratori

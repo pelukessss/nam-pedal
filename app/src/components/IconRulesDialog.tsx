@@ -11,7 +11,7 @@ const FAMILY_LABEL: Record<GearFamily | 'unknown', string> = {
   amp: 'Ampli',
   pedal: 'Pedale',
   preamp: 'Preamp / studio',
-  cab: 'Cassa (IR)',
+  cab: 'Cabinet (IR)',
   unknown: 'Tipo sconosciuto',
 };
 const TONE_LABEL: Record<ToneType | 'default', string> = {

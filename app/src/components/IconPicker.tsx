@@ -20,7 +20,7 @@ interface Props {
   onRules: () => void;
 }
 
-const FAMILY: Record<string, string> = { amp: 'ampli', pedal: 'pedale', preamp: 'preamp', cab: 'cassa' };
+const FAMILY: Record<string, string> = { amp: 'ampli', pedal: 'pedale', preamp: 'preamp', cab: 'cabinet' };
 
 function explain(c: IconChoice | null, twoBlocks: boolean): string {
   if (!c) return 'Le regole non trovano un\'icona: i dati della cattura non indicano il tipo di gear.';

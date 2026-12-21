@@ -54,6 +54,9 @@ const PATTERNS = {
   // Black cloth with a faint weave: the British 80s look.
   black: `<pattern id="grille" width="10" height="10" patternUnits="userSpaceOnUse">
       <rect width="10" height="10" fill="#252424"/><rect width="5" height="10" fill="#2e2d2c"/></pattern>`,
+  // Mid grey cloth with a light weave: British heads with a black front panel.
+  grey: `<pattern id="grille" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect width="10" height="10" fill="#4f4e4b"/><rect width="5" height="5" fill="#424140"/><rect x="5" y="5" width="5" height="5" fill="#494846"/></pattern>`,
   // Silver cloth with dark threads: the American mid 60s combo.
   silver: `<pattern id="grille" width="10" height="10" patternUnits="userSpaceOnUse">
       <rect width="10" height="10" fill="#c4c7cb"/><rect y="0" width="10" height="3" fill="#8e9298"/><rect x="0" width="2" height="10" fill="#a9adb2"/></pattern>`,
@@ -181,7 +184,7 @@ export const BUILTIN_ICONS: BuiltinIcon[] = [
   {
     num: 8,
     id: 'cab-412',
-    label: 'Cassa 4×12',
+    label: 'Cabinet',
     svg: `${backdrop('cx="256" cy="468" rx="210" ry="28"')}
       <defs>${PATTERNS.basket}</defs>
       <rect x="46" y="44" width="420" height="420" rx="26" fill="#151414"/>
@@ -213,6 +216,12 @@ export const BUILTIN_ICONS: BuiltinIcon[] = [
     id: 'brit-orange',
     label: 'Britannico arancione',
     svg: head({ cover: '#e8761e', piping: '#f2eee4', grille: 'basket', panel: '#efeae0', panelEdge: '#b9b2a2', knobs: 'chrome', nKnobs: 6 }),
+  },
+  {
+    num: 15,
+    id: 'brit-black',
+    label: 'Britannico pannello nero',
+    svg: head({ cover: '#151414', piping: '#e9e9e4', grille: 'grey', panel: '#3e3f43', panelEdge: '#8e9096', knobs: 'chrome', nKnobs: 6 }),
   },
 ];
 
