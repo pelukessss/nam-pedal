@@ -14,6 +14,16 @@ passano dalla seriale USB (firmware 0.6 o successivo).
   cassa 4×12; overdrive, distorsore, fuzz, boost; preamp rack. Sono disegnate in `src/lib/builtinIcons.ts` e il
   firmware ne ha una copia (`tools/make_icons.py`), quindi il banco salva solo il numero e "Leggi dal pedale" le
   ritrova. Niente foto: né da TONE3000 né dal computer.
+- **Icona automatica.** L'app sceglie da sola l'icona di ogni modello leggendo i metadati del `.nam` (`gear_type`,
+  `gear_make`, `gear_model`, `name`, `tone_type`) e la tone di TONE3000 (titolo, marche, tag; la descrizione solo se
+  il resto non dice nulla). Prima il tipo di gear (ampli, pedale, preamp/studio, cassa), poi una tabella di regole a
+  parole chiave con priorità (circa 60 regole e 1000 parole: Plexi/1959/JTM, JCM800/2203, Twin/Deluxe Reverb,
+  5E3/tweed, AC30, 5150/Rectifier/SLO, Tube Screamer, RAT, Fuzz Face, Rangemaster, SansAmp, Triaxis, ...); se nessuna
+  regola scatta, un'icona di ripiego per tipo di gear e tono. Con due catture (pedale → ampli) vince l'ampli. Le
+  regole sono in `src/lib/iconRulesDefault.ts` e si modificano dall'app (**Regole** sotto l'icona: prova, regole,
+  esclusioni, priorità, icone di ripiego, esporta/importa, ripristina), salvate nel browser e nel backup. Un'icona
+  scelta a mano resta tale finché non si preme **Automatica**. Il firmware non cambia. Prova delle regole:
+  `node scripts/verify-icon-rules.ts` (`-v` per il dettaglio).
 - **Leggi dal pedale.** Comando `'B'` per la libreria e `'P'` per preset e impostazioni globali.
 - **Preset del pedale.** Nome (fino a 24 caratteri; 16 se il pedale ha il firmware 0.6), colore, modello CH 1 e CH 2, gain, volume, EQ, gate, ingresso e impostazioni
   globali; **Scrivi preset sul pedale** manda righe `#BEGIN` / `#G` / `#P` / `#END` (formato in

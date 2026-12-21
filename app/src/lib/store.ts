@@ -71,6 +71,7 @@ export function normalizeModels(raw: unknown): Preset[] {
         ir: p.ir ?? null,
         name: typeof p.name === 'string' ? p.name : '',
         icon: storedIcon(p),
+        iconMode: p.iconMode === 'auto' || p.iconMode === 'manual' ? p.iconMode : undefined,
       }),
     );
 }
