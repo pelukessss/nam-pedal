@@ -42,7 +42,7 @@ static bool            all_icons = false; // the two-line PLAY shots give every 
 static const uint16_t* Icon(int i) { return (i == 0 || all_icons) ? icons[i % 4] : nullptr; }
 
 // Faces: model k of the face shots uses face k + 1 (the built-in pictures).
-constexpr int  kFaces = 14;
+constexpr int  kFaces = 15;
 static uint8_t face_px[kFaces][kFaceW * kFaceH];
 static bool    faces_ok = true;
 static void    MakeFaces()
@@ -61,7 +61,8 @@ static const char* FaceModel(int i)
     static const char* const names[kFaces]
         = {"Plexi 1968",       "Britannico anni 80", "Blackface clean", "Tweed crunch", "Blonde clean",
            "Top boost",        "High gain moderno",  "Cabinet V30",     "Overdrive verde", "Distorsore arancio",
-           "Fuzz rosso",       "Clean boost",        "Preamp rack",     "Testata arancione"};
+           "Fuzz rosso",       "Clean boost",        "Preamp rack",     "Testata arancione",
+           "Britannico pannello nero"};
     return names[i % kFaces];
 }
 
@@ -274,6 +275,7 @@ int main(int argc, char** argv)
             {"/356_face_topboost_long_name.ppm", 5, "Crunch britannico 2026 A", 5},
             {"/357_face_fuzz_long_word.ppm", 10, "WWWWWWWWWWWWWWWWWWWWWWWW", 5},
             {"/358_face_orange_bypass.ppm", 13, "Brit Orange", 1},
+        {"/359_face_britblack_bypass.ppm", 14, "Brit Black", 1},
         };
         for(const Case& cs : cases)
         {

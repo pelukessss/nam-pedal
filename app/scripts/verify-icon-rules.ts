@@ -35,8 +35,9 @@ const cases: Case[] = [
   C('brit-plexi', '1968 Marshall Plexi 50W'),
   C('brit-plexi', 'JTM45 cranked'),
   C('brit-plexi', 'Marshall JMP 2204 1977'),  // JMP and 2204: the higher priority (100 both) -> field/order; accept plexi
-  C('us-blackface', 'Hiwatt DR103 Custom 100'),
-  C('us-blackface', 'Laney Supergroup LA100BL'),
+  C('brit-black', 'Hiwatt DR103 Custom 100'),
+  C('brit-black', 'Laney Supergroup LA100BL'),
+  C('brit-black', 'Sound City 50 Plus'),
   C('brit-80s', 'Friedman Smallbox 50'),
   C('brit-80s', 'Marshall JCM800 2203'),
   C('brit-plexi', 'Marshall SV20H Studio Vintage'),

@@ -46,9 +46,8 @@ const ROWS: Row[] = [
   ['us-blackface', AMP, 100, 'blackface*, black face, bf, silverface*, silver face, sf, ab763, aa763, aa1069, ab568, ab165, aa864, aa964, bassman 50, bassman 100, bassman 135, bassman ten'],
   ['us-blackface', AMP, 100, 'hot rod deluxe, hotrod deluxe, hot rod deville, hotrod deville, hrd, blues junior, blues jr, bluesjr, tonemaster, tone master, pro junior, champion*, frontman, cyber twin, mustang'],
   ['us-blackface', AMP, 100, 'dumble, ods, overdrive special, steel string singer, sss, two rock, tworock, bludotone, fuchs, ods100, ods 100, odr, zinky, alessandro, carr, carr skylark, tone king, imperial, headstrong, lil king'],
-  // British heads with a black front panel (Hiwatt, Sound City, Laney Supergroup):
-  // the gold Marshall panel is the wrong look, the black panel face is closer.
-  ['us-blackface', AMP, 100, 'hiwatt*, dr103, dr 103, dr504, dr 504, custom 100, custom 50, dr201, sa212, sound city, laney supergroup, supergroup, la100bl, la 100bl'],
+  // --- British heads with a black front panel ------------------------------
+  ['brit-black', AMP, 100, 'hiwatt*, dr103, dr 103, dr504, dr 504, custom 100, custom 50, dr201, sa212, sound city, laney supergroup, supergroup, la100bl, la 100bl'],
   ['us-blackface', AMP, 100, 'jazz chorus, jc120, jc 120, jc40, jc 40, jc22, roland jc, roland cube, polytone, acoustic 360, lone star, lonestar, mesa lonestar'],
   ['us-blackface', AMP, 100, 'ampeg*, svt*, b15*, b 15, portaflex, v4b, gemini, reverberocket, ampeg vt22, vt40'],
   ['us-blackface', AMP, 70, 'twin, deluxe, princeton, vibrolux, super, pro, bandmaster, clean american', 'tweed, blonde, brown, 5e3, 5f, 6g'],

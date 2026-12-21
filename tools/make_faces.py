@@ -3,13 +3,13 @@
 make_faces.py — full-screen amp faces for the PLAY screen.
 
 One face per built-in picture (app/src/lib/builtinIcons.ts, same numbers): the
-7 amp styles, the 4x12 cab, the four pedals, the preamp rack and the orange
-British head. Each face is
+7 amp styles, the cabinet, the four pedals, the preamp rack, the orange
+British head and the black-panel British head. Each face is
 the fixed 320x240 background of PLAY: tolex or enclosure, grille cloth, panel,
 name plate, meter groove and the knob bodies with their shadows and highlights.
 It is drawn at 2x with numpy, reduced to 320x240, quantized to 256 colours and
-stored as one raw-deflate stream of palette indices (about 35 KB a face, 449 KB
-for the 13), with an RGB565 palette and the luminance of each palette entry.
+stored as one raw-deflate stream of palette indices (about 35 KB a face, about
+500 KB for the 15), with an RGB565 palette and the luminance of each palette entry.
 The firmware inflates the faces its library uses into SDRAM at boot and draws
 on top only what changes: knob pointers, texts, meters, the A|B pill, the LED.
 In bypass it draws the same indices in 16 greys (luminance, ordered dither), so
@@ -337,6 +337,10 @@ FACES = [
          tolex=(230, 112, 26), tolex_style='smooth', grille=('weave', (206, 194, 162)),
          piping=(242, 238, 228), panel=('solid', (246, 245, 242)), knob='pedal', tick=(40, 38, 34), lab=(34, 30, 26),
          edge=(236, 230, 216)),
+    dict(key='britblack', kind=AMP, name='Brit Black', model='Britannico pannello nero',
+         tolex=(26, 26, 27), grille=('weave', (112, 110, 106)), piping=(232, 232, 228),
+         panel=('brushed', (78, 78, 82), (46, 46, 50)), knob='blackface', tick=(226, 226, 226), lab=(238, 238, 238),
+         edge=(176, 178, 182), trim=(206, 208, 212)),
     dict(key='od', kind=PED, name='Lead Solo', model='Overdrive verde', body=(40, 150, 84), knob='pedal'),
     dict(key='dist', kind=PED, name='Ritmica', model='Distorsore arancio', body=(232, 120, 28), knob='pedal'),
     dict(key='fuzz', kind=PED, name='Fuzz Lead', model='Fuzz rosso', body=(196, 32, 40), knob='chrome'),
@@ -347,7 +351,7 @@ FACES = [
 
 # Picture number (BuiltinIcon.num) of each face, in FACES order.
 NUMS = {'plexi': 1, 'brit80': 2, 'blackface': 3, 'tweed': 4, 'blonde': 5, 'topboost': 6, 'highgain': 7,
-        'cab': 8, 'od': 9, 'dist': 10, 'fuzz': 11, 'boost': 12, 'rack': 13, 'orange': 14}
+        'cab': 8, 'od': 9, 'dist': 10, 'fuzz': 11, 'boost': 12, 'rack': 13, 'orange': 14, 'britblack': 15}
 KIND_CODE = {AMP: 0, CAB: 0, PED: 1, RACK: 2}
 DEFAULT_LABEL = (240, 250, 242)
 
