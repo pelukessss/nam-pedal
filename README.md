@@ -53,6 +53,14 @@
 > dithering ordinato 4×4), senza bitmap in più, con badge BYPASS. Un modello senza icona resta con il layout
 > precedente. L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
 > `tools/ui_preview.cpp` (schermate `3xx_*`).
+>
+> **Pagina "Capture" (firmware 0.10).** Dopo la pagina Canali, E2 premuto apre la pagina 5 di 5: per il
+> modello del canale attivo mostra un riquadro per blocco con marca e modello del gear, autore della capture
+> e i livelli scritti nel `.namb` (loudness, ingresso e uscita in dBu); E1 premuto cambia canale. Marca,
+> modello e autore arrivano dall'app in una tabella del banco ("META" nelle parole 5-7 dell'intestazione, un
+> record di 128 byte per voce: per ciascun blocco make[24], model[24], author[16] in ASCII), presi dai metadati
+> del `.nam` (`gear_make`, `gear_model`, `modeled_by`) o, se mancano, dal tono TONE3000 (marca, titolo,
+> autore). I firmware precedenti ignorano la tabella; un banco scritto prima mostra solo i livelli.
 
 The TONE3000 × Daisy DIY Pedal Kit is an open source guitar and bass pedal that runs
 [Neural Amp Modeler A2](https://www.tone3000.com/blog/introducing-neural-amp-modeler-nam-architecture-2-a2)

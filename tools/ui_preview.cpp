@@ -81,6 +81,38 @@ static void Save(const Canvas& c, const std::string& path)
     fclose(f);
 }
 
+// Capture details for the "Capture" page: a full entry (NAM + NAM), one
+// with an IR and long names (the models of P03's channels), and two from a
+// bank without the capture table.
+static const ModelInfo* Info(int index)
+{
+    static ModelInfo infos[4];
+    static bool      init = false;
+    if(!init)
+    {
+        init = true;
+        auto set = [](CaptureInfo& c, const char* make, const char* model, const char* author) {
+            c.present = true;
+            snprintf(c.make, sizeof(c.make), "%s", make);
+            snprintf(c.model, sizeof(c.model), "%s", model);
+            snprintf(c.author, sizeof(c.author), "%s", author);
+        };
+        set(infos[2].block[0], "Hiwatt", "DR103 Custom 100", "tonehunter");
+        infos[2].block[0].has_loudness = true, infos[2].block[0].loudness = -18.3f;
+        infos[2].block[0].has_in = true, infos[2].block[0].in_dbu = 12.0f;
+        infos[2].block[0].has_out = true, infos[2].block[0].out_dbu = 8.5f;
+        set(infos[2].block[1], "", "Klon Centaur", "");
+        infos[2].block[1].has_loudness = true, infos[2].block[1].loudness = -14.0f;
+        set(infos[3].block[0], "Fender", "Twin Reverb 1965 bright on", "a_very_long_user_name");
+        infos[3].block[0].has_loudness = true, infos[3].block[0].loudness = -21.7f;
+        set(infos[3].block[1], "Celestion", "V30 4x12 SM57", "irmaker");
+        infos[3].block[1].is_ir = true;
+        infos[0].block[0].present = true; // old bank: no capture table
+        infos[1].block[0].present = true;
+    }
+    return index >= 0 && index < 4 ? &infos[index] : nullptr;
+}
+
 int main(int argc, char** argv)
 {
     const std::string dir = argc > 1 ? argv[1] : ".";
@@ -101,6 +133,7 @@ int main(int argc, char** argv)
     }
     MakeIcon();
     ui.SetModelIcons(Icon); // only "Clean americano" (model 1) has a picture
+    ui.SetModelInfo(Info);
     Meters m;
     m.in  = 0.62f;
     m.out = 0.88f;
@@ -136,6 +169,11 @@ int main(int argc, char** argv)
     ev(Control::E2, Gesture::PRESS);
     ev(Control::E2, Gesture::TURN, 1);
     shot("08_page_channels");
+    ev(Control::E2, Gesture::PRESS);
+    shot("08b_page_capture");
+    ev(Control::E1, Gesture::PRESS);
+    shot("08c_page_capture_ch2");
+    ev(Control::E1, Gesture::PRESS);
     ev(Control::E1, Gesture::HOLD); // back to PLAY
     ev(Control::E1, Gesture::HOLD); // Save
     ev(Control::E2, Gesture::TURN, 2);

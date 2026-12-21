@@ -167,6 +167,7 @@ static ParamInfo Info(uint8_t p, int num_models)
 struct Ui::PageDef
 {
     const char* title;
+    char        title_buf[24];
     char        sub[64];
     char        tag[24];
     bool        tag_on;
@@ -184,7 +185,7 @@ bool Ui::PageDefFor(Screen s, PageDef& d) const
     {
         case Screen::EQ:
             d.title = "EQ";
-            snprintf(d.sub, sizeof(d.sub), "Pagina 1 di 4 " DOT " %s", p.eq_on ? "attiva" : "esclusa");
+            snprintf(d.sub, sizeof(d.sub), "Pagina 1 di 5 " DOT " %s", p.eq_on ? "attiva" : "esclusa");
             snprintf(d.tag, sizeof(d.tag), "%s", p.eq_on ? "ON" : "OFF");
             d.tag_on = p.eq_on;
             d.rows[0] = Param::BASS, d.rows[1] = Param::MID, d.rows[2] = Param::TREBLE;
@@ -195,7 +196,7 @@ bool Ui::PageDefFor(Screen s, PageDef& d) const
         {
             const bool g2 = s == Screen::GATE2;
             d.title       = g2 ? "Gate e ingresso" : "Gate";
-            snprintf(d.sub, sizeof(d.sub), "Pagina %d di 4 " DOT " %s", g2 ? 3 : 2,
+            snprintf(d.sub, sizeof(d.sub), "Pagina %d di 5 " DOT " %s", g2 ? 3 : 2,
                      p.gate_on ? "gate attivo" : "gate escluso");
             snprintf(d.tag, sizeof(d.tag), "%s", p.gate_on ? "ON" : "OFF");
             d.tag_on = p.gate_on;
@@ -209,10 +210,18 @@ bool Ui::PageDefFor(Screen s, PageDef& d) const
         }
         case Screen::CHANNELS:
             d.title = "Canali CH 1 e CH 2";
-            snprintf(d.sub, sizeof(d.sub), "Pagina 4 di 4 " DOT " canale attivo CH %d", channel_ + 1);
+            snprintf(d.sub, sizeof(d.sub), "Pagina 4 di 5 " DOT " canale attivo CH %d", channel_ + 1);
             snprintf(d.tag, sizeof(d.tag), "CH %d", channel_ + 1);
             d.rows[0] = Param::MODEL_A, d.rows[1] = Param::MODEL_B, d.rows[2] = Param::LEVEL_B;
             d.hint = "Premuto: E1 cambia canale CH 1/2 " DOT " E2 pagina successiva " DOT " E3 torna a PLAY";
+            return true;
+        case Screen::INFO:
+            snprintf(d.title_buf, sizeof(d.title_buf), "Capture CH %d", channel_ + 1);
+            d.title = d.title_buf;
+            snprintf(d.sub, sizeof(d.sub), "Pagina 5 di 5 " DOT " %s", ModelName(p.model[channel_]));
+            snprintf(d.tag, sizeof(d.tag), "CH %d", channel_ + 1);
+            d.rows[0] = Param::NONE, d.rows[1] = Param::NONE, d.rows[2] = Param::NONE;
+            d.hint = "Premuto: E1 cambia canale CH 1/2 " DOT " E2 pagina EQ " DOT " E3 torna a PLAY";
             return true;
         case Screen::SAVE:
             d.title = "Salva preset";
@@ -708,12 +717,12 @@ void Ui::Press(int enc, uint32_t now)
             else if(enc == 2)
                 screen_ = Screen::PLAY;
             return;
-        default: // EQ, GATE, GATE2, CHANNELS
+        default: // EQ, GATE, GATE2, CHANNELS, INFO
             if(enc == 0)
             {
                 if(screen_ == Screen::EQ)
                     EditCopy().eq_on = !Sound().eq_on;
-                else if(screen_ == Screen::CHANNELS)
+                else if(screen_ == Screen::CHANNELS || screen_ == Screen::INFO)
                     ToggleChannel();
                 else
                     EditCopy().gate_on = !Sound().gate_on;
@@ -721,8 +730,9 @@ void Ui::Press(int enc, uint32_t now)
             else if(enc == 1)
                 screen_ = screen_ == Screen::EQ      ? Screen::GATE
                           : screen_ == Screen::GATE  ? Screen::GATE2
-                          : screen_ == Screen::GATE2 ? Screen::CHANNELS
-                                                     : Screen::EQ;
+                          : screen_ == Screen::GATE2    ? Screen::CHANNELS
+                          : screen_ == Screen::CHANNELS ? Screen::INFO
+                                                        : Screen::EQ;
             else
                 screen_ = Screen::PLAY;
             return;
@@ -1394,6 +1404,12 @@ void Ui::RenderPage(Canvas& c, const Meters& m) const
     const int hint_y = Canvas::kHeight - kTop - hint_lines * (kSans10.height + 1);
     c.TextWrap(kPad, hint_y, kInnerW, pg.hint, kSans10, kSub, 3, 1);
 
+    if(screen_ == Screen::INFO)
+    {
+        RenderCapture(c, y, hint_y - 8);
+        return;
+    }
+
     // Tiles fill the space between.
     const int tw = (kInnerW - 12) / 3, ty = y, th = hint_y - 8 - y;
     for(int i = 0; i < 3; i++)
@@ -1431,6 +1447,55 @@ void Ui::RenderPage(Canvas& c, const Meters& m) const
         c.TextWrap(x + 7, bottom - lines * (vf->height + 1), w, val, *vf, kText, 3, 1);
         if(has_bar)
             Bar(c, x + 7, ty + th - 12, w, (Get(p) - in.lo) / (float)(in.hi - in.lo), kAmber);
+    }
+}
+
+// "Capture" page: one card per block of the channel's model, with what the
+// bank says about it (make, model, author) and the levels in its .namb.
+void Ui::RenderCapture(Canvas& c, int y, int bottom) const
+{
+    const ModelInfo* info = model_info_ ? model_info_(Sound().model[channel_]) : nullptr;
+    const int        gap  = 6;
+    const int        h    = (bottom - y - gap) / 2;
+    for(int b = 0; b < 2; b++)
+    {
+        const int top = y + b * (h + gap);
+        c.FillRoundRect(kPad, top, kInnerW, h, 6, kTile);
+        const int    x  = kPad + 8, w = kInnerW - 16;
+        const CaptureInfo* ci = info ? &info->block[b] : nullptr;
+        char         buf[96];
+        snprintf(buf, sizeof(buf), "BLOCCO %d " DOT " %s", b + 1,
+                 !ci || !ci->present ? "vuoto" : ci->is_ir ? "IR cassa" : "NAM");
+        int ly = top + 6;
+        c.Text(x, ly, buf, kSans9B, kDim);
+        ly += kSans9B.height + 2;
+        if(!ci || !ci->present)
+            continue;
+        const bool has_text = ci->make[0] || ci->model[0];
+        if(has_text)
+        {
+            snprintf(buf, sizeof(buf), "%s%s%s", ci->make, ci->make[0] && ci->model[0] ? " " : "", ci->model);
+            c.TextIn(x, ly, w, buf, kDisplay15, kText);
+        }
+        else
+            c.TextIn(x, ly, w, "Marca e modello non nel banco", kSans11, kLabel);
+        ly += kDisplay15.height + 1;
+        char lv[64] = "";
+        if(!ci->is_ir)
+        {
+            int n = 0;
+            if(ci->has_loudness)
+                n += snprintf(lv + n, sizeof(lv) - n, "%.1f dB", (double)ci->loudness);
+            if(ci->has_in)
+                n += snprintf(lv + n, sizeof(lv) - n, "%sin %+.1f dBu", n ? " " DOT " " : "", (double)ci->in_dbu);
+            if(ci->has_out)
+                n += snprintf(lv + n, sizeof(lv) - n, "%sout %+.1f dBu", n ? " " DOT " " : "", (double)ci->out_dbu);
+        }
+        if(ci->author[0])
+            snprintf(buf, sizeof(buf), "di %s%s%s", ci->author, lv[0] ? "   " : "", lv);
+        else
+            snprintf(buf, sizeof(buf), "%s", lv[0] ? lv : (has_text ? "" : "Riscrivi il banco con l'app"));
+        c.TextIn(x, ly, w, buf, kSans11, kSub);
     }
 }
 

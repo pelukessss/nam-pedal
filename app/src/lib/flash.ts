@@ -6,7 +6,7 @@
 
 import { convertNamToNamb, PEDAL_WEIGHT_COUNT } from './namb';
 import { buildBank, decodeWavChannel0At48k, processIr, MODEL_BANK_ADDR, MODEL_BANK_MAX_SIZE } from './bank';
-import type { BankPreset } from './bank';
+import type { BankPreset, CaptureText } from './bank';
 import { DfuDevice } from './webdfu';
 import type { FlashProgress } from './webdfu';
 import type { Model, Tone } from '../types';
@@ -74,6 +74,25 @@ export function analyzeNamFile(text: string): { namJson: unknown; numWeights: nu
 
 export const isPedalCompatible = (numWeights: number) => numWeights === PEDAL_WEIGHT_COUNT;
 
+/**
+ * Make, model and author of one block for the pedal's "Capture" page: the
+ * .nam metadata first (what the capture says about itself), then TONE3000's
+ * tone (makes, title, uploader). An IR has only the tone.
+ */
+export function captureText(block: Block | NamBlock | null): CaptureText | null {
+  if (!block) return null;
+  const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const json = 'namJson' in block ? (block.namJson as { metadata?: Record<string, unknown> } | null) : null;
+  const meta = json && typeof json === 'object' && json.metadata && typeof json.metadata === 'object' ? json.metadata : {};
+  const tone = block.tone as Tone & { makes?: { name?: unknown }[] };
+  const makes = Array.isArray(tone.makes) ? tone.makes.map((m) => s(m?.name)).filter(Boolean) : [];
+  return {
+    make: s(meta.gear_make) || makes[0] || '',
+    model: s(meta.gear_model) || s(tone.title) || s(block.model?.name),
+    author: s(meta.modeled_by) || s(tone.user?.username),
+  };
+}
+
 export async function buildBankImage(
   presets: Preset[],
   fetchFile: (modelUrl: string) => Promise<ArrayBuffer>,
@@ -96,6 +115,7 @@ export async function buildBankImage(
       namModelId: p.nam!.model.id,
       block2ModelId: (p.nam2 ?? p.ir)?.model.id ?? 0,
       iconNum: iconById(p.icon)?.num ?? 0,
+      info: [captureText(p.nam), captureText(p.nam2 ?? p.ir)],
     });
   }
 
