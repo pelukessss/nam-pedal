@@ -12,6 +12,11 @@
 //   one byte per entry: the number of one of the firmware's pictures
 //   (builtinIcons.ts, model_icons.cpp), 0 = none. Older firmware ignores the
 //   two words.
+//   Capture info (optional): header word 5 = "META", word 6 = offset of a
+//   table of one record per entry, word 7 = record size (128). A record holds
+//   block 1 then block 2, each make[24], model[24], author[16]: ASCII,
+//   NUL-padded, empty = unknown. The pedal shows them on its "Capture" page;
+//   older firmware ignores the three words.
 // Offsets are absolute from bank start.  nam2 and ir are mutually exclusive.
 // The model ids let "Sync from pedal" rebuild the app's preset state from
 // the pedal's bank directory (firmware 'B' serial command); the firmware
@@ -23,6 +28,28 @@ export const HEADER_SIZE = 64;
 export const ENTRY_SIZE = 64;
 export const MAX_IR_TAPS = 4096; // must match kMaxIrLen in t3k_pedal.cpp
 export const ICON_MAGIC = 0x44494349; // "ICID"
+export const META_MAGIC = 0x4154454d; // "META"
+export const META_RECORD_SIZE = 128;
+const META_FIELDS: [keyof CaptureText, number][] = [['make', 24], ['model', 24], ['author', 16]];
+
+/** What the pedal shows about one capture: gear make and model, who captured it. */
+export interface CaptureText {
+  make: string;
+  model: string;
+  author: string;
+}
+
+/** Printable ASCII, accents dropped (the pedal's fonts), cut to fit with its NUL. */
+export function asciiField(s: string, size: number): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7e]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, size - 1)
+    .trim();
+}
 
 // QSPI flash: bank lives at 0x90600000. The Daisy bootloader's writable QSPI
 // region ends at 0x907BFFFF (layout "@Flash /0x90000000/64*4Kg/0x90040000/
@@ -38,6 +65,7 @@ export interface BankPreset {
   namModelId?: number; // TONE3000 model id of block 1 (0 / absent = unknown)
   block2ModelId?: number; // TONE3000 model id of block 2, NAM or IR
   iconNum?: number; // picture for PLAY (builtinIcons.ts num), 0 / absent = none
+  info?: (CaptureText | null)[]; // [block 1, block 2] for the pedal's "Capture" page
 }
 
 const align4 = (n: number) => (n + 3) & ~3;
@@ -74,8 +102,29 @@ export function buildBank(presets: BankPreset[]): Uint8Array {
   const iconTable = hasIcons ? cur : 0;
   if (hasIcons) cur = align4(cur + n);
 
+  // Capture info table after the pictures: one record per entry.
+  const hasInfo = presets.some((p) => p.info?.some((t) => t && (t.make || t.model || t.author)));
+  const infoTable = hasInfo ? cur : 0;
+  if (hasInfo) cur = align4(cur + n * META_RECORD_SIZE);
+
   const out = new Uint8Array(cur);
   const view = new DataView(out.buffer);
+  if (hasInfo) {
+    view.setUint32(20, META_MAGIC, true);
+    view.setUint32(24, infoTable, true);
+    view.setUint32(28, META_RECORD_SIZE, true);
+    const te = new TextEncoder();
+    presets.forEach((p, i) => {
+      let at = infoTable + i * META_RECORD_SIZE;
+      for (let b = 0; b < 2; b++) {
+        const t = p.info?.[b];
+        for (const [key, size] of META_FIELDS) {
+          if (t) out.set(te.encode(asciiField(t[key], size)), at);
+          at += size;
+        }
+      }
+    });
+  }
   if (hasIcons) {
     view.setUint32(12, ICON_MAGIC, true);
     view.setUint32(16, iconTable, true);

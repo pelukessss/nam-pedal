@@ -103,7 +103,10 @@ using namespace t3k_pedal;
 //     u32 num_presets
 //     u32 icon_magic   "ICID" (0x44494349) when an icon table follows (else 0)
 //     u32 icon_table   offset from bank start to u8 icon_num[num_presets]
-//     u32 reserved[11]
+//     u32 meta_magic   "META" (0x4154454D) when a capture table follows (else 0)
+//     u32 meta_table   offset from bank start to the capture records
+//     u32 meta_size    bytes per record (128 or more)
+//     u32 reserved[8]
 //   PresetEntry[num_presets] (64 bytes each):
 //     char name[32]        null-padded ASCII
 //     u32  nam_offset      block 1: offset from bank start to the .namb
@@ -120,6 +123,10 @@ using namespace t3k_pedal;
 //     Banks without it leave icon_magic 0; the bank stays version 2, and
 //     older firmware ignores the two words. (Banks from before firmware 0.8
 //     carried photos, "ICN1" / "ICN2": they now show no picture.)
+//   capture table (optional, firmware 0.10): one record per entry, block 1
+//     then block 2, each char make[24], model[24], author[16] (ASCII,
+//     NUL-padded, "" = unknown), for the "Capture" page. Older firmware
+//     ignores the three words.
 //
 // The model ids are bookkeeping for the companion app (the 'B' serial command
 // below reports them so the app can rebuild its preset state from a plugged-in
@@ -131,6 +138,8 @@ static constexpr uint32_t MODEL_BANK_VERSION = 2;
 // Writable size of the bank region (the bootloader's DFU ends at 0x907BFFFF).
 static constexpr uint32_t MODEL_BANK_SIZE    = 0x1C0000;
 static constexpr uint32_t MODEL_ICON_MAGIC   = 0x44494349; // "ICID"
+static constexpr uint32_t MODEL_META_MAGIC   = 0x4154454D; // "META"
+static constexpr uint32_t kMetaBlockSize     = 64; // make[24] model[24] author[16]
 
 // Maximum IR length supported.  At 48 kHz: 4096 samples ≈ 85 ms.  Must match
 // DAISYCONVOL_MAX_IR in the Makefile and MAX_IR_TAPS in pack_models.py and the
@@ -144,7 +153,10 @@ struct ModelBankHeader
     uint32_t num_presets;
     uint32_t icon_magic;
     uint32_t icon_table;
-    uint32_t reserved[11];
+    uint32_t meta_magic;
+    uint32_t meta_table;
+    uint32_t meta_size;
+    uint32_t reserved[8];
 };
 static_assert(sizeof(ModelBankHeader) == 64,
               "ModelBankHeader must be 64 bytes");
@@ -165,7 +177,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.9";
+static constexpr const char* kFirmwareVersion = "0.10";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -1189,6 +1201,73 @@ static FaceView ModelFaceAt(int i)
     return {face_slot[model_face[i]], face_px[model_face[i]]};
 }
 
+// Capture details for the "Capture" page: make, model and author from the
+// bank's capture table, levels from each .namb's metadata.
+static ModelInfo model_info[kMaxModels];
+
+static void CopyField(char* out, size_t size, const char* in)
+{
+    size_t n = 0;
+    for(; n + 1 < size && in[n]; n++)
+        out[n] = (in[n] >= 0x20 && in[n] <= 0x7e) ? in[n] : '?';
+    out[n] = '\0';
+}
+
+static void FillLevels(CaptureInfo& ci, uint32_t offset, uint32_t size)
+{
+    if(offset < sizeof(ModelBankHeader) || offset + size > MODEL_BANK_SIZE)
+        return;
+    const CaptureMeta m = ReadCaptureMeta(reinterpret_cast<const uint8_t*>(MODEL_BANK_ADDR + offset), size);
+    ci.has_loudness = m.has_loudness, ci.loudness = m.loudness;
+    ci.has_in = m.has_input, ci.in_dbu = m.input_dbu;
+    ci.has_out = m.has_output, ci.out_dbu = m.output_dbu;
+}
+
+static void InitModelInfo()
+{
+    const ModelBankHeader* bank = reinterpret_cast<const ModelBankHeader*>(MODEL_BANK_ADDR);
+    const PresetEntry*     entries
+        = reinterpret_cast<const PresetEntry*>(MODEL_BANK_ADDR + sizeof(ModelBankHeader));
+    const bool has_table = num_models > 0 && bank->meta_magic == MODEL_META_MAGIC
+                           && bank->meta_size >= 2 * kMetaBlockSize && bank->meta_size <= 4096
+                           && bank->meta_table >= sizeof(ModelBankHeader)
+                           && bank->meta_table + bank->num_presets * bank->meta_size <= MODEL_BANK_SIZE;
+    for(int i = 0; i < kMaxModels; i++)
+    {
+        model_info[i] = ModelInfo{};
+        if(i >= num_models)
+            continue;
+        const PresetEntry& e = entries[i];
+        CaptureInfo* ci = model_info[i].block;
+        ci[0].present = e.nam_size > 0;
+        if(ci[0].present)
+            FillLevels(ci[0], e.nam_offset, e.nam_size);
+        if(e.nam2_offset && e.nam2_size)
+        {
+            ci[1].present = true;
+            FillLevels(ci[1], e.nam2_offset, e.nam2_size);
+        }
+        else if(e.ir_offset && e.ir_num_samples)
+            ci[1].present = ci[1].is_ir = true;
+        if(!has_table)
+            continue;
+        const char* rec = reinterpret_cast<const char*>(MODEL_BANK_ADDR + bank->meta_table
+                                                        + (uint32_t)i * bank->meta_size);
+        for(int b = 0; b < 2; b++)
+        {
+            const char* f = rec + b * kMetaBlockSize;
+            CopyField(ci[b].make, sizeof(ci[b].make), f);
+            CopyField(ci[b].model, sizeof(ci[b].model), f + 24);
+            CopyField(ci[b].author, sizeof(ci[b].author), f + 48);
+        }
+    }
+}
+
+static const ModelInfo* ModelInfoAt(int i)
+{
+    return (i >= 0 && i < num_models) ? &model_info[i] : nullptr;
+}
+
 static void InitModelNames()
 {
     num_models = (int)GetBankNumPresets();
@@ -1204,6 +1283,7 @@ static void InitModelNames()
     }
     InitModelIcons();
     InitModelFaces();
+    InitModelInfo();
 }
 
 static const uint16_t* ModelIconAt(int i)
@@ -1598,6 +1678,7 @@ int main(void)
     InitModelNames();
     ui.Init(num_models, ModelNameAt, System::GetNow());
     ui.SetModelIcons(ModelIconAt);
+    ui.SetModelInfo(ModelInfoAt);
     ui.SetModelFaces(ModelFaceAt);
     {
         storage::Record rec;

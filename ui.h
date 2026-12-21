@@ -76,6 +76,23 @@ enum class Screen : uint8_t
     SYS2,
     MIDI,
     MIDI_OUT,
+    INFO, // "Capture": what the bank says about the channel's model
+};
+
+// What the pedal knows about one block of a bank entry (ModelInfoFn).
+struct CaptureInfo
+{
+    bool  present = false; // the entry has this block
+    bool  is_ir   = false; // block 2 as cab IR
+    char  make[24]   = {}; // from the bank's capture table, "" = unknown
+    char  model[24]  = {};
+    char  author[16] = {};
+    bool  has_loudness = false, has_in = false, has_out = false; // .namb metadata
+    float loudness = 0.0f, in_dbu = 0.0f, out_dbu = 0.0f;
+};
+struct ModelInfo
+{
+    CaptureInfo block[2];
 };
 
 class Ui
@@ -100,6 +117,9 @@ class Ui
     // A model with a face shows it in PLAY instead of the picture layout.
     using ModelFaceFn = FaceView (*)(int index);
     void SetModelFaces(ModelFaceFn model_face) { model_face_ = model_face; }
+    // Capture details of a model for the "Capture" page, or nullptr.
+    using ModelInfoFn = const ModelInfo* (*)(int index);
+    void SetModelInfo(ModelInfoFn model_info) { model_info_ = model_info; }
 
     void HandleEvent(const ControlEvent& ev, uint32_t now);
     void Update(uint32_t now); // timeouts
@@ -145,6 +165,7 @@ class Ui
     void RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const;
     FaceView CurrentFace() const;
     void RenderPage(Canvas& c, const Meters& m) const;
+    void RenderCapture(Canvas& c, int y, int bottom) const;
     void RenderPresetChange(Canvas& c) const;
     void RenderPresetList(Canvas& c) const;
     void RenderBigBypass(Canvas& c) const;
@@ -176,6 +197,7 @@ class Ui
     ModelNameFn model_name_ = nullptr;
     ModelIconFn model_icon_ = nullptr;
     ModelFaceFn model_face_ = nullptr;
+    ModelInfoFn model_info_ = nullptr;
     const char* fw_version_ = "";
     uint32_t    wd_resets_  = 0;
     uint32_t    pedal_loads_ = 0;
