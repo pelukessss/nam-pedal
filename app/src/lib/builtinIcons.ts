@@ -181,7 +181,7 @@ export const BUILTIN_ICONS: BuiltinIcon[] = [
   {
     num: 8,
     id: 'cab-412',
-    label: 'Cassa 4×12',
+    label: 'Cabinet',
     svg: `${backdrop('cx="256" cy="468" rx="210" ry="28"')}
       <defs>${PATTERNS.basket}</defs>
       <rect x="46" y="44" width="420" height="420" rx="26" fill="#151414"/>

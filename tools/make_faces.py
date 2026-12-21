@@ -329,7 +329,7 @@ FACES = [
          tolex=(22, 22, 24), grille=('mesh',), piping=(90, 92, 98),
          panel=('black', (20, 20, 22)), knob='pedal', tick=(220, 220, 224), lab=(236, 236, 240),
          edge=(120, 122, 128), trim=(200, 40, 40)),
-    dict(key='cab', kind=CAB, name='Solo cassa', model='Cassa 4\u00d712',
+    dict(key='cab', kind=CAB, name='Solo cabinet', model='Cabinet',
          tolex=(30, 30, 30), grille=('wheat',), piping=(236, 226, 200),
          panel=('black', (30, 30, 32)), knob='chrome', tick=(220, 220, 220), lab=(236, 236, 236),
          edge=(180, 182, 186)),

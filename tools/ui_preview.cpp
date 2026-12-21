@@ -60,7 +60,7 @@ static const char* FaceModel(int i)
 {
     static const char* const names[kFaces]
         = {"Plexi 1968",       "Britannico anni 80", "Blackface clean", "Tweed crunch", "Blonde clean",
-           "Top boost",        "High gain moderno",  "Cassa 4x12 V30",  "Overdrive verde", "Distorsore arancio",
+           "Top boost",        "High gain moderno",  "Cabinet V30",     "Overdrive verde", "Distorsore arancio",
            "Fuzz rosso",       "Clean boost",        "Preamp rack",     "Testata arancione"};
     return names[i % kFaces];
 }

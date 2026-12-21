@@ -11,7 +11,7 @@ passano dalla seriale USB (firmware 0.6 o successivo).
   locali), quindi riordinare la libreria non li sposta.
 - **Icona sul pedale.** Ogni modello può avere una delle 13 icone che il pedale mostra in PLAY a sinistra del
   nome (firmware 0.8 o successivo): 7 stili d'ampli classici richiamati da tolex, tela e pannello, senza marchi;
-  cassa 4×12; overdrive, distorsore, fuzz, boost; preamp rack. Sono disegnate in `src/lib/builtinIcons.ts` e il
+  cabinet; overdrive, distorsore, fuzz, boost; preamp rack. Sono disegnate in `src/lib/builtinIcons.ts` e il
   firmware ne ha una copia (`tools/make_icons.py`), quindi il banco salva solo il numero e "Leggi dal pedale" le
   ritrova. Niente foto: né da TONE3000 né dal computer.
 - **Icona automatica.** L'app sceglie da sola l'icona di ogni modello leggendo i metadati del `.nam` (`gear_type`,
