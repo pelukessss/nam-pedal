@@ -1199,9 +1199,9 @@ void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
             Code(buf, s);
             vc = browse_ >= 0 ? kAmber : pc;
         }
-        // Same width for the three pills: the widest value ("-30 dB").
+        // The face has a recessed window for each value, as wide as the widest
+        // value ("-30 dB") + 12 (tools/make_faces.py VAL_Y): only the text is drawn.
         const int vw = Canvas::TextWidth("-30 dB", kMono12) + 12;
-        c.FillRoundRect(cx - vw / 2, 210, vw, 16, 5, kBg);
         c.TextIn(cx - vw / 2, 210 + (16 - kMono12.height) / 2, vw, buf, kMono12, vc, Align::CENTER);
     }
 }

@@ -6,7 +6,7 @@ One face per built-in picture (app/src/lib/builtinIcons.ts, same numbers): the
 7 amp styles, the cabinet, the four pedals, the preamp rack, the orange
 British head and the black-panel British head. Each face is
 the fixed 320x240 background of PLAY: tolex or enclosure, grille cloth, panel,
-name plate (with room for the IN/OUT bars) and the knob bodies with their shadows and highlights.
+name plate (with room for the IN/OUT bars), the knob bodies and the recessed value windows with their shadows and highlights.
 It is drawn at 2x with numpy, reduced to 320x240, quantized to 256 colours and
 stored as one raw-deflate stream of palette indices (about 35 KB a face, about
 500 KB for the 15), with an RGB565 palette and the luminance of each palette entry.
@@ -48,6 +48,7 @@ LIGHT /= np.linalg.norm(LIGHT)
 KX = [53, 160, 267]
 KY = 172
 KR = 25
+VAL_Y = 210  # finestrelle dei valori (ui.cpp RenderFace)
 
 # ------------------------------------------------------------------ helpers (2x float)
 def rng(seed):
@@ -484,6 +485,19 @@ def background(f):
     for cx in KX:
         ticks(img, cx, KY, KR, 11, tick)
         knob_body(img, cx, KY, KR, f['knob'])
+    # Finestrelle dei valori sotto le manopole, incassate nel pannello: ombra
+    # interna in alto, labbro chiaro in basso. Larghe quanto "-30 dB" in Mono12
+    # + 12 (55 px), come in ui.cpp RenderFace, che ci scrive solo il valore.
+    for cx in KX:
+        box = (cx - 27, VAL_Y, cx + 28, VAL_Y + 16)
+        m = mask_rr(box, 6)
+        lip = mask_rr((box[0] - 1, box[1] - 1, box[2] + 1, box[3] + 1.2), 7)
+        put(img, lip, img * 0.55)
+        hl = np.clip(lip - mask_rr((box[0] - 1, box[1] - 1.6, box[2] + 1, box[3] + 0.2), 7), 0, 1)
+        put(img, hl, np.full(3, 235 * 0.6, np.float32) + img * 0.4)
+        t = np.clip((yy / S - box[1]) / (box[3] - box[1]), 0, 1)
+        fill = rgb((10, 12, 11))[None, None] * (0.9 + 1.4 * t)[..., None]
+        put(img, m, fill * inner_shadow(m, 2.2, 0.85)[..., None])
     img = np.clip(img, 0, 255).astype(np.uint8)
     return Image.fromarray(img, 'RGB').resize((W, H_), Image.LANCZOS)
 
