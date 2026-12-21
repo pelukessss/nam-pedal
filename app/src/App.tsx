@@ -6,7 +6,7 @@ import type { OAuthOptions } from './tone3000-client';
 import { t3kClient } from './client';
 import type { Model, EmbeddedUser } from './types';
 import type { Preset, BlockKind, NamKind, Slot, Block } from './lib/flash';
-import { analyzeNamFile, isPedalCompatible, emptyModel, entryKey, isNamFile, isIrFile, isNamKind, MAX_MODELS } from './lib/flash';
+import { analyzeNamFile, doubleCab, isPedalCompatible, emptyModel, entryKey, isNamFile, isIrFile, isNamKind, MAX_MODELS } from './lib/flash';
 import { PEDAL_WEIGHT_COUNT } from './lib/namb';
 import { readBankDirectory, readPedalPresets, writePedalPresets } from './lib/serial';
 import { resolvePedalBank } from './lib/sync';
@@ -489,6 +489,11 @@ export default function App() {
                   </label>
                 </div>
                 {duplicate && <p className="warn small">Questa catena è già nella libreria: i preset troverebbero solo la prima.</p>}
+                {doubleCab(preset) && (
+                  <p className="warn small">
+                    Doppia cassa: il blocco 1 è una capture ampli + cassa e il blocco 2 aggiunge un'altra cassa. Togli l'IR o usa una capture del solo ampli.
+                  </p>
+                )}
                 {hasBlocks(preset) && (
                   <PresetPreview
                     key={previewKey(preset, selected)}

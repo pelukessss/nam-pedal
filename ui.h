@@ -79,11 +79,23 @@ enum class Screen : uint8_t
     INFO, // "Capture": what the bank says about the channel's model
 };
 
+// What one block captures (the bank's capture table, firmware 0.11).
+enum CaptureChain : uint8_t
+{
+    CHAIN_UNKNOWN = 0,
+    CHAIN_AMP     = 1, // amp (or pedal + amp), no cab
+    CHAIN_AMP_CAB = 2, // amp and cab, or a full rig
+    CHAIN_PEDAL   = 3,
+    CHAIN_PREAMP  = 4, // preamp or studio gear
+    CHAIN_IR      = 5, // cab IR
+};
+
 // What the pedal knows about one block of a bank entry (ModelInfoFn).
 struct CaptureInfo
 {
     bool  present = false; // the entry has this block
     bool  is_ir   = false; // block 2 as cab IR
+    uint8_t chain = 0;     // CaptureChain, from the bank's capture table
     char  make[24]   = {}; // from the bank's capture table, "" = unknown
     char  model[24]  = {};
     char  author[16] = {};

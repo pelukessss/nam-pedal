@@ -107,6 +107,8 @@ static const ModelInfo* Info(int index)
         infos[3].block[0].has_loudness = true, infos[3].block[0].loudness = -21.7f;
         set(infos[3].block[1], "Celestion", "V30 4x12 SM57", "irmaker");
         infos[3].block[1].is_ir = true;
+        infos[2].block[0].chain = CHAIN_AMP, infos[2].block[1].chain = CHAIN_PEDAL;
+        infos[3].block[0].chain = CHAIN_AMP_CAB, infos[3].block[1].chain = CHAIN_IR; // two cabs
         infos[0].block[0].present = true; // old bank: no capture table
         infos[1].block[0].present = true;
     }

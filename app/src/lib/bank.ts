@@ -15,8 +15,10 @@
 //   Capture info (optional): header word 5 = "META", word 6 = offset of a
 //   table of one record per entry, word 7 = record size (128). A record holds
 //   block 1 then block 2, each make[24], model[24], author[16]: ASCII,
-//   NUL-padded, empty = unknown. The pedal shows them on its "Capture" page;
-//   older firmware ignores the three words.
+//   NUL-padded, empty = unknown; then, from firmware 0.11, one byte per block
+//   for the chain type (CHAIN_*), padded to 136 bytes. The pedal shows them on
+//   its "Capture" page; older firmware ignores the three words (0.10 reads the
+//   first 128 bytes of each record).
 // Offsets are absolute from bank start.  nam2 and ir are mutually exclusive.
 // The model ids let "Sync from pedal" rebuild the app's preset state from
 // the pedal's bank directory (firmware 'B' serial command); the firmware
@@ -29,14 +31,26 @@ export const ENTRY_SIZE = 64;
 export const MAX_IR_TAPS = 4096; // must match kMaxIrLen in t3k_pedal.cpp
 export const ICON_MAGIC = 0x44494349; // "ICID"
 export const META_MAGIC = 0x4154454d; // "META"
-export const META_RECORD_SIZE = 128;
-const META_FIELDS: [keyof CaptureText, number][] = [['make', 24], ['model', 24], ['author', 16]];
+export const META_RECORD_SIZE = 136;
+const META_TYPE_OFFSET = 128;
+
+/** What one block captures: the pedal tells an amp with its cab from one without. */
+export const CHAIN_UNKNOWN = 0;
+export const CHAIN_AMP = 1; // amp (or pedal + amp), no cab
+export const CHAIN_AMP_CAB = 2; // amp and cab (or pedal + amp + cab, a full rig)
+export const CHAIN_PEDAL = 3;
+export const CHAIN_PREAMP = 4; // preamp or studio gear
+export const CHAIN_IR = 5; // cab IR
+export const chainHasCab = (t: number) => t === CHAIN_AMP_CAB || t === CHAIN_IR;
+const META_FIELDS: ['make' | 'model' | 'author', number][] = [['make', 24], ['model', 24], ['author', 16]];
 
 /** What the pedal shows about one capture: gear make and model, who captured it. */
 export interface CaptureText {
   make: string;
   model: string;
   author: string;
+  /** CHAIN_* */
+  type?: number;
 }
 
 /** Printable ASCII, accents dropped (the pedal's fonts), cut to fit with its NUL. */
@@ -103,7 +117,7 @@ export function buildBank(presets: BankPreset[]): Uint8Array {
   if (hasIcons) cur = align4(cur + n);
 
   // Capture info table after the pictures: one record per entry.
-  const hasInfo = presets.some((p) => p.info?.some((t) => t && (t.make || t.model || t.author)));
+  const hasInfo = presets.some((p) => p.info?.some((t) => t && (t.make || t.model || t.author || t.type)));
   const infoTable = hasInfo ? cur : 0;
   if (hasInfo) cur = align4(cur + n * META_RECORD_SIZE);
 
@@ -122,6 +136,7 @@ export function buildBank(presets: BankPreset[]): Uint8Array {
           if (t) out.set(te.encode(asciiField(t[key], size)), at);
           at += size;
         }
+        out[infoTable + i * META_RECORD_SIZE + META_TYPE_OFFSET + b] = t?.type ?? CHAIN_UNKNOWN;
       }
     });
   }
