@@ -67,6 +67,7 @@ export interface PedalPresetEntry {
   namModelId: number; // 0 = unknown (older bank, or packed from local files)
   block2: Block2Kind;
   block2ModelId: number;
+  iconNum: number; // picture for PLAY (builtinIcons.ts num), 0 = none or older firmware
 }
 
 export interface PedalBank {
@@ -113,6 +114,7 @@ export function parseBankDirectory(text: string): PedalBank {
       namModelId: parseInt(fields.get('nam_id') ?? '0', 10) || 0,
       block2: block2 === 'nam' || block2 === 'ir' ? block2 : 'none',
       block2ModelId: parseInt(fields.get('block2_id') ?? '0', 10) || 0,
+      iconNum: parseInt(fields.get('icon') ?? '0', 10) || 0,
     });
   }
   return { current, presets };

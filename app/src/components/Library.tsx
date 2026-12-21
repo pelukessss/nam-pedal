@@ -5,6 +5,7 @@ import type { Preset } from '../lib/flash';
 import { MAX_MODELS, entryName, isReady } from '../lib/flash';
 import { isWebSerialSupported } from '../lib/serial';
 import { Spinner } from './Spinner';
+import { builtinUrl, iconById } from '../lib/builtinIcons';
 
 const chainLabel = (p: Preset) => (p.nam2 ? 'NAM → NAM' : p.ir ? 'NAM → IR' : p.nam ? 'NAM' : 'vuoto');
 
@@ -42,6 +43,7 @@ export function Library(props: Props) {
           <li key={i} className={`lib-row${i === selected ? ' active' : ''}`}>
             <button className="lib-main" onClick={() => props.onSelect(i)}>
               <span className="lib-num">{String(i + 1).padStart(2, '0')}</span>
+              {iconById(m.icon) ? <img className="lib-icon" src={builtinUrl(iconById(m.icon)!)} alt="" /> : <span className="lib-icon empty" />}
               <span className="lib-text">
                 <span className="lib-name">{entryName(m) || 'Senza nome'}</span>
                 <span className="lib-sub">

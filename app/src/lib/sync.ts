@@ -7,6 +7,7 @@
 
 import type { Block, NamBlock, Preset } from './flash';
 import { MAX_MODELS, emptyModel, isNamFile, isIrFile } from './flash';
+import { iconByNum } from './builtinIcons';
 import { getLocalFile, isLocalId, localBlock } from './files';
 import type { PedalBank } from './serial';
 import type { Model, Tone, PaginatedResponse } from '../types';
@@ -44,7 +45,8 @@ export async function resolvePedalBank(bank: PedalBank, client: SyncClient): Pro
 
   for (let i = 0; i < Math.min(bank.presets.length, MAX_MODELS); i++) {
     const entry = bank.presets[i];
-    presets.push({ ...emptyModel(), name: entry.name });
+    const icon = iconByNum(entry.iconNum)?.id;
+    presets.push({ ...emptyModel(), name: entry.name, icon });
     if (!entry.hasNam) continue;
     const warn = (what: string, why: string) => warnings.push(`Modello ${i + 1} (${entry.name || 'senza nome'}): ${what} ${why}`);
 
@@ -74,7 +76,7 @@ export async function resolvePedalBank(bank: PedalBank, client: SyncClient): Pro
     }
 
     // Block 2 without block 1 is not a valid chain.
-    if (nam) presets[i] = { nam, nam2, ir, name: entry.name };
+    if (nam) presets[i] = { nam, nam2, ir, name: entry.name, icon };
   }
 
   return { presets, selected: Math.min(bank.current, Math.max(0, presets.length - 1)), warnings };

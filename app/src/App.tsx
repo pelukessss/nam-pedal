@@ -128,10 +128,10 @@ export default function App() {
     try {
       const bank = await readBankDirectory();
       const { presets: resolved, selected: current, warnings } = await resolvePedalBank(bank, t3kClient);
-      // The bank directory carries no pictures: keep the ones chosen here
+      // Firmware before 0.8 reports no pictures: keep the ones chosen here
       // for the same chains.
-      const images = new Map(presets.filter((p) => p.image !== undefined).map((p) => [entryKey(p), p.image]));
-      const synced = resolved.map((p) => (images.has(entryKey(p)) ? { ...p, image: images.get(entryKey(p)) } : p));
+      const icons = new Map(presets.filter((p) => p.icon).map((p) => [entryKey(p), p.icon]));
+      const synced = resolved.map((p) => (p.icon || !icons.has(entryKey(p)) ? p : { ...p, icon: icons.get(entryKey(p)) }));
       setPresets(synced);
       setSelected(current);
       setBlock('nam');
@@ -429,8 +429,7 @@ export default function App() {
                 </label>
                 <IconPicker
                   preset={preset}
-                  onChange={(image) => updatePreset(selected, (p) => ({ ...p, image }))}
-                  onError={(msg) => setError(msg)}
+                  onChange={(icon) => updatePreset(selected, (p) => ({ ...p, icon }))}
                 />
                 <Chain
                   preset={preset}
