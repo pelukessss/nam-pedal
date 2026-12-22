@@ -27,7 +27,7 @@ const ROWS: Row[] = [
   ['brit-plexi', AMP, 95, '1959, 1959slp, 1959hw, 1959rr, 1959 slp, 1959 hw, slp', 'bassman, fender, gibson, champ, tweed, deluxe, les paul, 5f6, 5f6a'],
   ['brit-plexi', AMP, 95, 'bluesbreaker, blues breaker, 1962, 1962hw, jtm45 combo', 'fender, pedal'],
   ['brit-plexi', AMP, 95, 'klipp, park 75, park 50, selmer'],
-  ['brit-plexi', AMP, 95, 'trainwreck*, liverpool, metropoulos, germino, ceriatone, mojotone, ceriatone 50, plexi clone'],
+  ['brit-plexi', AMP, 95, 'metropoulos, germino, ceriatone, mojotone, ceriatone 50, plexi clone'],
   ['brit-plexi', AMP, 95, 'suhr sl68, sl68, sl 68, badger, suhr badger'],
   ['brit-plexi', AMP, 90, 'brown sound, variac, el34 plexi, kt66, black flag'],
 
@@ -36,20 +36,21 @@ const ROWS: Row[] = [
   ['brit-80s', AMP, 100, 'dsl*, tsl*, jvm*, jmd*, sc20, studio classic, mode four, marshall 6100, 30th anniversary, kerry king'],
   ['brit-80s', AMP, 100, 'friedman be*, smallbox, small box, friedman smallbox, pink taco, be100, be 100, be50, be 50, be deluxe, brown eye, browneye, hbe, dirty shirley, friedman jj, jj junior, runt, buxom betty, steve stevens, jake e lee'],
   ['brit-80s', AMP, 100, 'bogner shiva, shiva, ecstasy, bogner ecstasy, goldfinger, helios, 101b, 3534'],
-  ['brit-80s', AMP, 100, 'laney aor, aor, gh100l, gh50l, gh100, gh50, vh100r, tt100'],
   ['brit-80s', AMP, 95, 'cornford, carol ann, triptik, mojave scorpion, 3 monkeys, three monkeys, bad monkey amp, jet city 20, jca*'],
-  ['brit-80s', AMP, 90, 'friedman, bogner, laney, hot rodded plexi, hot plexi, modded marshall, modded 800, cameron, ccv, atomica, naylor'],
+  ['brit-80s', AMP, 90, 'friedman, bogner, hot rodded plexi, hot plexi, modded marshall, modded 800, cameron, ccv, atomica, naylor'],
   ['brit-80s', AMP, 60, 'marshall, marshal'],
 
   // --- American 60s: blackface and silverface Fender, and their heirs ------
   ['us-blackface', AMP, 100, 'twin reverb, twinreverb, deluxe reverb, deluxereverb, princeton reverb, super reverb, pro reverb, vibrolux*, vibro champ, vibrochamp, vibroverb, bandmaster reverb, dual showman, super six, quad reverb'],
   ['us-blackface', AMP, 100, 'blackface*, black face, bf, silverface*, silver face, sf, ab763, aa763, aa1069, ab568, ab165, aa864, aa964, bassman 50, bassman 100, bassman 135, bassman ten'],
   ['us-blackface', AMP, 100, 'hot rod deluxe, hotrod deluxe, hot rod deville, hotrod deville, hrd, blues junior, blues jr, bluesjr, tonemaster, tone master, pro junior, champion*, frontman, cyber twin, mustang'],
-  ['us-blackface', AMP, 100, 'dumble, ods, overdrive special, steel string singer, sss, two rock, tworock, bludotone, fuchs, ods100, ods 100, odr, zinky, alessandro, carr, carr skylark, tone king, imperial, headstrong, lil king'],
+  ['us-blackface', AMP, 100, 'two rock, tworock, bludotone, fuchs, odr, zinky, alessandro, carr, carr skylark, tone king, imperial, headstrong, lil king'],
   // Supro: silver cloth, so by looks it goes here and not with the tweeds.
   ['us-blackface', AMP, 100, 'supro*, thunderbolt, dual tone, coronado, black magick'],
   // --- British heads with a black front panel ------------------------------
   ['brit-black', AMP, 100, 'hiwatt*, dr103, dr 103, dr504, dr 504, custom 100, custom 50, dr201, sa212, sound city, laney supergroup, supergroup, la100bl, la 100bl'],
+  ['brit-black', AMP, 100, 'laney aor, aor, gh100l, gh50l, gh100, gh50, vh100r, tt100'],
+  ['brit-black', AMP, 90, 'laney'],
   ['us-blackface', AMP, 100, 'jazz chorus, jc120, jc 120, jc40, jc 40, jc22, roland jc, roland cube, polytone, acoustic 360, lone star, lonestar, mesa lonestar'],
   ['us-blackface', AMP, 100, 'ampeg*, svt*, b15*, b 15, portaflex, v4b, gemini, reverberocket, ampeg vt22, vt40'],
   ['us-blackface', AMP, 70, 'twin, deluxe, princeton, vibrolux, super, pro, bandmaster, clean american', 'tweed, blonde, brown, 5e3, 5f, 6g'],
@@ -67,8 +68,16 @@ const ROWS: Row[] = [
 
   // --- British top boost: AC30 and the EL84 class A amps --------------------
   ['brit-topboost', AMP, 100, 'ac30*, ac 30, ac15*, ac 15, ac10, ac 10, ac4, ac 4, ac50, ac100, ac20, ac 20, top boost, topboost, tb, jmi'],
-  ['brit-topboost', AMP, 100, 'matchless*, dc30, dc 30, c30, chieftain, spitfire, lightning, independence, clubman, hc30, bad cat*, black cat 30, hot cat, morgan ac20, morgan sw, dr z*, drz, maz 18, maz 38, maz18, maz38, z wreck, zwreck, night train, nighttrain, lionheart, l5t, laney l5, budda, superdrive 18, 65amps, 65 amps, divided by 13, divided 13, d13, rsa23, jrt, tone king falcon'],
+  ['brit-topboost', AMP, 100, 'night train, nighttrain, budda, superdrive 18, 65amps, 65 amps, divided by 13, divided 13, d13, rsa23, jrt, tone king falcon'],
   ['brit-topboost', AMP, 70, 'vox*, el84, class a, chime'],
+
+  // --- Boutique heads and combos with a look of their own -------------------
+  ['boutique-wood', AMP, 105, 'trainwreck*, liverpool'],
+  ['boutique-suede', AMP, 105, 'dumble, ods, ods100, ods 100, overdrive special, steel string singer, sss', 'two rock, tworock, bludotone, fuchs'],
+  // Dark cloth and a black panel, whatever the colour of the covering.
+  ['boutique-class-a', AMP, 105, 'matchless*, dc30, dc 30, hc30, bad cat*, black cat 30, hot cat, morgan ac20, morgan sw, dr z*, drz, maz 18, maz 38, maz18, maz38, z wreck, zwreck', 'carmen, route 66'],
+  ['boutique-class-a', AMP, 100, 'c30, chieftain, spitfire, lightning, independence, clubman'],
+  ['brit-blue', AMP, 105, 'lionheart, l5t, laney l5, l20h, l20t, lt20'],
 
   // --- British orange: the orange-covered heads, from the 70s to the Rockerverb
   ['brit-orange', AMP, 105, 'orange or*, or120, or100, or80, or50, or30, or15, or 15, orange graphic, graphic 120, overdrive 120, pics only, ad30, ad 30, ad50, ad140, ad200, rockerverb*, rocker 15, rocker 30, rocker 32, thunderverb, dark terror, dual terror, tiny terror, micro terror, jim root terror, orange terror, th30, th100, ob1, cr120, crush pro, matamp'],

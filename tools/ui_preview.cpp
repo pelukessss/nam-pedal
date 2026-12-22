@@ -4,7 +4,7 @@
 // PLAY shots of P01 show it and the others show the text alone.
 //
 // The 3xx shots show the full-screen faces (model_faces.cpp): PLAY on each
-// of the 16, then bank B (EQ), bypass, scrolling, an edit and long names.
+// of the 20, then bank B (EQ), bypass, scrolling, an edit and long names.
 //
 //   gcc -c -O2 tinf/tinflate.c -o /tmp/tinflate.o
 //   g++ -std=c++17 -I. -IlibDaisy/src tools/ui_preview.cpp ui.cpp canvas.cpp
@@ -42,7 +42,7 @@ static bool            all_icons = false; // the two-line PLAY shots give every 
 static const uint16_t* Icon(int i) { return (i == 0 || all_icons) ? icons[i % 4] : nullptr; }
 
 // Faces: model k of the face shots uses face k + 1 (the built-in pictures).
-constexpr int  kFaces = 16;
+constexpr int  kFaces = 20;
 static uint8_t face_px[kFaces][kFaceW * kFaceH];
 static bool    faces_ok = true;
 static void    MakeFaces()
@@ -62,7 +62,8 @@ static const char* FaceModel(int i)
         = {"Plexi 1968",       "Britannico anni 80", "Blackface clean", "Tweed crunch", "Blonde clean",
            "Top boost",        "High gain moderno",  "Cabinet V30",     "Overdrive verde", "Distorsore arancio",
            "Fuzz rosso",       "Clean boost",        "Preamp rack",     "Testata arancione",
-           "Britannico pannello nero", "Capture senza icona"};
+           "Britannico pannello nero", "Capture senza icona",
+           "Trainwreck Express", "Dumble ODS", "Matchless DC-30", "Laney Lionheart"};
     return names[i % kFaces];
 }
 
@@ -318,6 +319,8 @@ int main(int argc, char** argv)
             {"/359_face_britblack_bypass.ppm", 14, "Brit Black", 1},
             {"/360_face_standard_bankB.ppm", 15, "Il mio ampli", 0},
             {"/361_face_standard_bypass.ppm", 15, "Il mio ampli", 1},
+            {"/362_face_classa_bypass.ppm", 18, "Chime", 1},
+            {"/363_face_suede_bypass.ppm", 17, "Overdrive", 1},
         };
         // Cab marks beside the code: 0 amp + cab (green), 1 IR (magenta),
         // 2 two cabs (red), 3 amp + cab in bypass (grey).

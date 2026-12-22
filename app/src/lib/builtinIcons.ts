@@ -29,7 +29,7 @@ const backdrop = (shadow: string) => `
   <rect width="512" height="512" fill="url(#bg)"/>
   <ellipse ${shadow} fill="#7d776f" opacity="0.6" filter="url(#blur)"/>`;
 
-type KnobStyle = 'goldcap' | 'silvercap' | 'black' | 'cream' | 'chrome' | 'alu' | 'soft' | 'pointed';
+type KnobStyle = 'goldcap' | 'silvercap' | 'black' | 'cream' | 'chrome' | 'alu' | 'soft' | 'pointed' | 'pointedcream';
 
 // One knob, at noon. Same names and looks as knob_body() in tools/make_faces.py
 // (goldcap = plexi, silvercap = blackface, black = pedal).
@@ -52,10 +52,12 @@ function knob(cx: number, y: number, r: number, style: KnobStyle): string {
       return disc(1, '#5a5c60') + disc(0.9, '#c9cacd') + disc(0.32, '#2a2c30');
     case 'soft':
       return disc(1, '#26323a') + disc(0.74, '#dbe3e3');
-    case 'pointed': {
+    case 'pointed':
+    case 'pointedcream': {
+      const [base, wing, mark] = style === 'pointed' ? ['#1c1c1e', '#050506', '#f4f4f0'] : ['#b8a981', '#f2e8cc', '#3a2c20'];
       const w = r * 0.36, t = r * 0.14;
-      return `${disc(0.85, '#1c1c1e')}<path d="M${cx - w} ${y + r} V${y - r * 0.3} L${cx - t} ${y - r * 1.3} H${cx + t} L${cx + w} ${y - r * 0.3} V${y + r} Z" fill="#050506"/>
-        <rect x="${cx - r * 0.13}" y="${y - r * 1.2}" width="${r * 0.26}" height="${r * 0.8}" fill="#f4f4f0"/>`;
+      return `${disc(0.85, base)}<path d="M${cx - w} ${y + r} V${y - r * 0.3} L${cx - t} ${y - r * 1.3} H${cx + t} L${cx + w} ${y - r * 0.3} V${y + r} Z" fill="${wing}"/>
+        <rect x="${cx - r * 0.13}" y="${y - r * 1.2}" width="${r * 0.26}" height="${r * 0.8}" fill="${mark}"/>`;
     }
   }
 }
@@ -97,6 +99,18 @@ const PATTERNS = {
   // Dark maroon-brown cloth under a light diamond lattice: the British top-boost combo.
   diamond: `<pattern id="grille" width="45" height="62" patternUnits="userSpaceOnUse">
       <rect width="45" height="62" fill="#4a211c"/><path d="M22.5 0 L45 31 L22.5 62 L0 31 Z" fill="none" stroke="#e2dabc" stroke-width="4.5"/></pattern>`,
+  // Black cloth under a thin light lattice: the suede-covered boutique head.
+  blackdiamond: `<pattern id="grille" width="45" height="66" patternUnits="userSpaceOnUse">
+      <rect width="45" height="66" fill="#1c1b1d"/><path d="M22.5 0 L45 33 L22.5 66 L0 33 Z" fill="none" stroke="#b4c4b8" stroke-width="3.5"/></pattern>`,
+  // Dark grey cloth with scattered silver threads: the boutique class A amps.
+  sparkle: `<pattern id="grille" width="22" height="18" patternUnits="userSpaceOnUse">
+      <rect width="22" height="18" fill="#4a4744"/><path d="M2 3h6 M13 8h5 M6 14h5" stroke="#8d8981" stroke-width="2.5"/></pattern>`,
+  // Light cloth in a fine blue-grey check: the blue British head.
+  lightcheck: `<pattern id="grille" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect width="16" height="16" fill="#e6e0cc"/><path d="M8 0V16 M0 8H16" stroke="#8d939b" stroke-width="4"/></pattern>`,
+  // Varnished wood instead of cloth.
+  wood: `<pattern id="grille" width="392" height="46" patternUnits="userSpaceOnUse">
+      <rect width="392" height="46" fill="#cc6c26"/><path d="M0 9 Q98 1 196 9 T392 9 M0 25 Q98 33 196 25 T392 25 M0 38 Q98 33 196 38 T392 38" fill="none" stroke="#a9521a" stroke-width="4"/></pattern>`,
   // Horizontal slats: the standard amp only.
   slats: `<pattern id="grille" width="24" height="24" patternUnits="userSpaceOnUse">
       <rect width="24" height="24" fill="#0b1114"/><rect y="3" width="24" height="16" fill="#5f767c"/><rect y="3" width="24" height="4" fill="#8aa2a8"/></pattern>`,
@@ -249,6 +263,30 @@ export const BUILTIN_ICONS: BuiltinIcon[] = [
     id: 'standard',
     label: 'Standard',
     svg: head({ cover: '#34424a', piping: '#96aaae', grille: 'slats', panel: '#246470', panelEdge: '#a0b4b8', knobs: 'soft', nKnobs: 6 }),
+  },
+  {
+    num: 17,
+    id: 'boutique-wood',
+    label: 'Boutique in legno',
+    svg: head({ cover: '#c0601e', piping: '#7a3812', grille: 'wood', panel: '#8a3e16', panelEdge: '#5e280c', knobs: 'pointed', nKnobs: 5 }),
+  },
+  {
+    num: 18,
+    id: 'boutique-suede',
+    label: 'Boutique scamosciato',
+    svg: head({ cover: '#864424', piping: '#ced0d2', grille: 'blackdiamond', panel: '#2a2a2d', panelEdge: '#bec0c4', knobs: 'pointed', nKnobs: 6 }),
+  },
+  {
+    num: 19,
+    id: 'boutique-class-a',
+    label: 'Boutique classe A',
+    svg: combo({ cover: '#1a1a1b', piping: '#dcdad2', grille: 'sparkle', panel: '#161618', panelEdge: '#8a8880', knobs: 'pointedcream', nKnobs: 6 }),
+  },
+  {
+    num: 20,
+    id: 'brit-blue',
+    label: 'Britannico blu',
+    svg: head({ cover: '#2c467a', piping: '#f0eee6', grille: 'lightcheck', panel: '#bcbfc4', panelEdge: '#7c8088', knobs: 'pointedcream', nKnobs: 5 }),
   },
 ];
 
