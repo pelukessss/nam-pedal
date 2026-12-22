@@ -87,6 +87,9 @@ class Canvas
     // Anti-aliased disc; alpha 0..15 (15 = opaque).
     void Disc(float cx, float cy, float r, uint16_t color, int alpha = 15);
 
+    // Anti-aliased convex polygon: n points as x, y pairs, clockwise on screen.
+    void ConvexPoly(const float* xy, int n, uint16_t color, int alpha = 15);
+
     // One line of text, top of the line box at y, transparent background.
     // Returns the width drawn.
     int Text(int x, int y, const char* s, const Font& f, uint16_t color);
