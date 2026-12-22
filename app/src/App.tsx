@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { PUBLISHABLE_KEY, REDIRECT_URI } from './config';
 import { startOAuthRedirect, consumeOAuthCallback, hasOAuthCallback } from './tone3000-client';
+import { T3KRejectedError } from './tone3000-client';
 import type { OAuthOptions } from './tone3000-client';
 import { t3kClient } from './client';
 import type { Model, EmbeddedUser } from './types';
@@ -13,9 +14,10 @@ import { resolvePedalBank } from './lib/sync';
 import { loadState, saveState, normalizeModels, normalizePedal, stripModel } from './lib/store';
 import type { PedalPresets as PedalData } from './lib/presets';
 import { defaultPedalPresets } from './lib/presets';
-import { addLocalFile, fetchModelFile, fromBase64, getLocalFile, isLocalId, putLocalFile, toBase64 } from './lib/files';
+import { addLocalFile, fetchModelFile, fromBase64, getLocalFile, isLocalId, keepForOffline, pruneDownloads, putLocalFile, toBase64 } from './lib/files';
 import { loadFirmwareManifest } from './lib/firmware';
 import type { FirmwareManifest } from './lib/firmware';
+import { useAppUpdate, useOnline } from './lib/pwa';
 import { Header } from './components/Header';
 import { Splash } from './components/Splash';
 import { Chain } from './components/Chain';
@@ -50,6 +52,9 @@ const SELECT_OPTIONS: Record<Slot, OAuthOptions> = {
 // The last session's library and presets come back from localStorage (without
 // the parsed .nam, which is fetched again on entering).
 const restored = loadState();
+if (restored) {
+  void pruneDownloads(restored.models.flatMap((p) => [p.nam, p.nam2, p.ir].flatMap((b) => (b ? [b.model.model_url] : []))));
+}
 
 const isIcon = (id: string) => !!iconById(id);
 
@@ -83,6 +88,8 @@ export default function App() {
   // Rules that pick each entry's picture from its captures (lib/iconRules.ts).
   const [iconRules, setIconRules] = useState<IconRuleSet>(loadRuleSet);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const online = useOnline();
+  const update = useAppUpdate();
 
   // Any change to the library means the pedal no longer has it.
   const changeLibrary = (fn: (prev: Preset[]) => Preset[]) => {
@@ -156,7 +163,7 @@ export default function App() {
     setSyncing(true);
     try {
       const bank = await readBankDirectory();
-      const { presets: resolved, selected: current, warnings } = await resolvePedalBank(bank, t3kClient);
+      const { presets: resolved, selected: current, warnings } = await resolvePedalBank(bank, t3kClient, presets);
       // Firmware before 0.8 reports no pictures: keep the ones chosen here
       // for the same chains.
       // The choice between automatic and by hand stays with the chain too.
@@ -323,11 +330,20 @@ export default function App() {
     }
   };
 
-  // Restore a stored session.
+  // Restore a stored session, now or when the network comes back. Only a
+  // refusal ends it: offline the user stays signed in.
   useEffect(() => {
-    if (!t3kClient.isConnected()) return;
-    t3kClient.getUser().then(setUser).catch(() => t3kClient.clearTokens());
-  }, []);
+    if (!online || user || !t3kClient.isConnected()) return;
+    t3kClient.getUser().then(setUser).catch((err) => {
+      if (err instanceof T3KRejectedError) t3kClient.clearTokens();
+    });
+  }, [online]);
+
+  // A new version of the app is in: switch before the library is opened. Later
+  // it takes a click (banner below), since switching reloads the page.
+  useEffect(() => {
+    if (update.ready && !entered && !browsing) update.apply();
+  }, [update.ready, entered, browsing]);
 
   useEffect(() => {
     loadFirmwareManifest().then(setFirmware);
@@ -337,6 +353,26 @@ export default function App() {
   useEffect(() => {
     if (entered) checkPending(presets);
   }, [entered]);
+
+  // Back online: fetch those that were missing.
+  const wasOffline = useRef(false);
+  useEffect(() => {
+    if (online && wasOffline.current && entered) checkPending(presets);
+    wasOffline.current = !online;
+  }, [online]);
+
+  const irsTried = useRef(new Set<string>());
+  // Cab IRs are otherwise downloaded only when the bank is built: get them now,
+  // so the library can be written offline too.
+  useEffect(() => {
+    if (!entered || !online || !t3kClient.isConnected()) return;
+    for (const p of presets) {
+      const url = p.ir?.model.model_url;
+      if (!url || irsTried.current.has(url)) continue;
+      irsTried.current.add(url); // once per visit: this runs at every edit
+      keepForOffline(url).catch(() => {});
+    }
+  }, [entered, online, presets]);
 
   // Finish a login or tone selection that redirected back to this page.
   useEffect(() => {
@@ -395,6 +431,10 @@ export default function App() {
   }, []);
 
   const open = (options: OAuthOptions, returnData?: { preset: number; slot: Slot }) => {
+    if (!navigator.onLine) {
+      setError('Sei offline: TONE3000 si apre solo con la rete. I file .nam e .wav dal computer funzionano anche adesso.');
+      return;
+    }
     setError(null);
     setBrowsing(true);
     startOAuthRedirect(PUBLISHABLE_KEY, REDIRECT_URI, options, returnData);
@@ -422,7 +462,20 @@ export default function App() {
 
   return (
     <>
-      <Header user={user} />
+      <Header user={user} online={online} />
+
+      {update.ready && entered && (
+        <div className="banner banner-top">
+          <span>
+            {update.blocked
+              ? "Per aggiornare chiudi le altre finestre di quest'app e riprova."
+              : 'È pronta una nuova versione dell\'app. Si attiva da sola alla prossima apertura.'}
+          </span>
+          <button className="btn btn-small" disabled={syncing || presetBusy !== null || loading} onClick={update.apply}>
+            Aggiorna ora
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="banner banner-error banner-top">

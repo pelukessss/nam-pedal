@@ -35,6 +35,10 @@ const randomBase64url = (bytes: number) => base64url(crypto.getRandomValues(new 
 const sha256Base64url = async (input: string) =>
   base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input)));
 
+/** The API answered and refused, as opposed to not being reachable (offline, server error). */
+export class T3KRejectedError extends Error {}
+const isRejection = (status: number) => status >= 400 && status < 500 && status !== 408 && status !== 429;
+
 async function tokenRequest(body: Record<string, string>): Promise<T3KTokens> {
   const res = await fetch(`${T3K_API}/api/v1/oauth/token`, {
     method: 'POST',
@@ -43,7 +47,8 @@ async function tokenRequest(body: Record<string, string>): Promise<T3KTokens> {
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string }).error ?? 'token_request_failed');
+    const reason = (err as { error?: string }).error ?? 'token_request_failed';
+    throw isRejection(res.status) ? new T3KRejectedError(reason) : new Error(reason);
   }
   const data = await res.json();
   return {
@@ -193,7 +198,8 @@ export class T3KClient {
         return t;
       })
       .catch((err) => {
-        this.clearTokens();
+        // Offline is not a logout: the refresh token is still good.
+        if (err instanceof T3KRejectedError) this.clearTokens();
         throw err;
       })
       .finally(() => {
@@ -224,7 +230,10 @@ export class T3KClient {
 
   async getUser(): Promise<EmbeddedUser> {
     const res = await this.fetch('/api/v1/user');
-    if (!res.ok) throw new Error(`getUser failed: ${res.status}`);
+    if (!res.ok) {
+      const reason = `getUser failed: ${res.status}`;
+      throw isRejection(res.status) ? new T3KRejectedError(reason) : new Error(reason);
+    }
     return res.json();
   }
 
