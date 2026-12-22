@@ -10,7 +10,7 @@ passano dalla seriale USB (firmware 0.6 o successivo).
   DFU dell'app originale. I preset ritrovano i loro modelli per chiave (i due id del modello, TONE3000 o
   locali), quindi riordinare la libreria non li sposta.
 - **Icona sul pedale.** Ogni modello può avere una delle 20 icone che il pedale mostra in PLAY a sinistra del
-  nome (firmware 0.8 o successivo): 13 stili d'ampli (quattro boutique e britannici aggiunti con il firmware 0.18) richiamati da tolex, tela e pannello, senza marchi;
+  nome (firmware 0.8 o successivo): 13 stili d'ampli (quattro boutique e britannici aggiunti con il firmware 0.19) richiamati da tolex, tela e pannello, senza marchi;
   un ampli standard che non ne richiama nessuno (firmware 0.15); cabinet; overdrive, distorsore, fuzz, boost; preamp rack. Sono disegnate in `src/lib/builtinIcons.ts` e il
   firmware ne ha una copia (`tools/make_icons.py`), quindi il banco salva solo il numero e "Leggi dal pedale" le
   ritrova. Niente foto: né da TONE3000 né dal computer.

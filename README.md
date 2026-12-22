@@ -55,7 +55,7 @@
 > restava con il layout precedente, che ora si vede solo se la faccia non si decomprime. Dal firmware 0.16 il top boost ha
 > rombi chiari e pannello bordeaux, il blackface la tela a quadri; top boost e tweed hanno manopole nere a punta: nella
 > bitmap c'è solo la base, l'ala che gira la disegna `ui.cpp` (`FaceKnob::POINTED`), più grandi delle altre dal firmware 0.17. Dal
-> firmware 0.18 ci sono quattro facce in più: Boutique in legno, Boutique scamosciato, Boutique classe A (manopole a
+> firmware 0.19 ci sono quattro facce in più: Boutique in legno, Boutique scamosciato, Boutique classe A (manopole a
 > punta crema, `FaceKnob::POINTED_CREAM`) e Britannico blu. L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
 > `tools/ui_preview.cpp` (schermate `3xx_*`).
 >

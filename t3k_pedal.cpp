@@ -180,7 +180,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.18";
+static constexpr const char* kFirmwareVersion = "0.19";
 
 static DaisySeed hw;
 static St7789    lcd;
