@@ -31,6 +31,13 @@ enum class FaceKind : uint8_t
     RACK  = 2, // 19" panel with handles
 };
 
+enum class FaceKnob : uint8_t
+{
+    ROUND   = 0, // the bitmap has the whole knob, only the pointer line turns
+    SKIRT   = 1, // also a white line on the knob skirt (plexi)
+    POINTED = 2, // black "chicken head": the bitmap has the base, the wing turns
+};
+
 struct ModelFace
 {
     uint8_t  num;      // BuiltinIcon.num in the app, as in model_icons.h
@@ -39,7 +46,7 @@ struct ModelFace
     uint16_t pointer;  // RGB565 of the knob pointers
     uint8_t  ptr_from; // pointer from/to, % of the knob radius
     uint8_t  ptr_to;
-    uint8_t  skirt;    // 1: also a white line on the knob skirt (plexi knobs)
+    uint8_t  knob;     // FaceKnob
     const uint16_t* palette; // 256 RGB565 colours
     const uint8_t*  lum;     // luminance 0..255 of each palette entry
     const uint8_t*  data;    // raw deflate of kFaceW * kFaceH indices

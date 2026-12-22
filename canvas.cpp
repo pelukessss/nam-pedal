@@ -185,6 +185,35 @@ void Canvas::Disc(float cx, float cy, float r, uint16_t color, int alpha)
         }
 }
 
+void Canvas::ConvexPoly(const float* xy, int n, uint16_t color, int alpha)
+{
+    float x0 = xy[0], x1 = xy[0], y0 = xy[1], y1 = xy[1];
+    for(int i = 1; i < n; i++)
+    {
+        x0 = std::fmin(x0, xy[2 * i]);
+        x1 = std::fmax(x1, xy[2 * i]);
+        y0 = std::fmin(y0, xy[2 * i + 1]);
+        y1 = std::fmax(y1, xy[2 * i + 1]);
+    }
+    const int bx0 = (int)std::floor(x0) - 1, bx1 = (int)std::ceil(x1) + 1;
+    for(int y = (int)std::floor(y0) - 1; y <= (int)std::ceil(y1) + 1; y++)
+        for(int x = bx0; x <= bx1; x++)
+        {
+            // Distance inside the nearest edge.
+            float in = 1.0f;
+            for(int i = 0; i < n && in > -0.5f; i++)
+            {
+                const float* a  = xy + 2 * i;
+                const float* b  = xy + 2 * ((i + 1) % n);
+                const float  ex = b[0] - a[0], ey = b[1] - a[1];
+                const float  len = std::sqrt(ex * ex + ey * ey);
+                if(len > 0.0f)
+                    in = std::fmin(in, (ex * (y + 0.5f - a[1]) - ey * (x + 0.5f - a[0])) / len);
+            }
+            Blend(x, y, color, Coverage(in) * alpha / 15);
+        }
+}
+
 void Canvas::Blend(int x, int y, uint16_t c, int a)
 {
     if(x < 0 || y < 0 || x >= clip_x1_ || x >= kWidth || y >= kHeight || a <= 0)

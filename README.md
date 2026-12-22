@@ -45,14 +45,16 @@
 > **Facce d'ampli a schermo intero (firmware 0.9).** Lo stesso numero dell'icona sceglie anche una faccia
 > 320×240 (`model_faces.cpp`, fatta da `tools/make_faces.py`): 9 ampli, uno standard, cabinet, overdrive, distorsore,
 > fuzz, boost e preamp rack. Ogni faccia è uno sfondo fisso a 256 colori compresso in deflate (circa 35 KB,
-> 514 KB per tutte e 16), con tolex o scatola, tela, pannello, targhetta e corpo delle manopole; all'avvio il firmware decomprime in SDRAM quelle usate dalla libreria (`tinf/`, licenza zlib). In
+> 512 KB per tutte e 16), con tolex o scatola, tela, pannello, targhetta e corpo delle manopole; all'avvio il firmware decomprime in SDRAM quelle usate dalla libreria (`tinf/`, licenza zlib). In
 > PLAY la faccia riempie lo schermo, senza cornice: sopra si disegnano solo indici delle manopole (E1, E2, E3:
 > GAIN, VOL, PRE; con E2 tenuto BASS, MID, TRE), le tre finestrelle dei valori incassate nella faccia (firmware 0.14), il LED
 > dei pedali e, nella targhetta, codice, coni della cassa, pillola A|B accanto al badge CH, nome e modello,
 > con le barre verticali IN e OUT ai due lati (firmware 0.13, su ampli, cabinet, pedali e rack). In bypass la stessa faccia è a 16 grigi (luminanza della palette con
 > dithering ordinato 4×4), senza bitmap in più, con badge BYPASS. Dal firmware 0.15 un modello
 > senza icona, o con un numero che il firmware non conosce, mostra la faccia standard (n. 16, `kStandardFace`): prima
-> restava con il layout precedente, che ora si vede solo se la faccia non si decomprime. L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
+> restava con il layout precedente, che ora si vede solo se la faccia non si decomprime. Dal firmware 0.16 il top boost ha
+> rombi chiari e pannello bordeaux, il blackface la tela a quadri; top boost e tweed hanno manopole nere a punta: nella
+> bitmap c'è solo la base, l'ala che gira la disegna `ui.cpp` (`FaceKnob::POINTED`). L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
 > `tools/ui_preview.cpp` (schermate `3xx_*`).
 >
 > **Pagina "Capture" (firmware 0.10).** Dopo la pagina Canali, E2 premuto apre la pagina 5 di 5: per il

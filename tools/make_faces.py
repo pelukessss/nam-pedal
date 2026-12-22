@@ -118,8 +118,9 @@ def silver_cloth(seed):
     h = np.where(over, hx_, hy_)
     sh = shade(h, 1.2)
     col = rgb((188, 192, 198))[None, None] * (0.62 + 0.5 * sh)[..., None]
-    dark = ((xx // p) % 7 == 3)
-    col = np.where(dark[..., None], col * rgb((0.42, 0.46, 0.62))[None, None], col)
+    # Quadretti: fili scuri nei due versi, come la tela argento del Deluxe Reverb.
+    dark = ((xx // p) % 5 == 2) | ((yy // p) % 4 == 2)
+    col = np.where(dark[..., None], col * rgb((0.36, 0.39, 0.50))[None, None], col)
     spark = rng(seed).random((HH, WW)) < 0.004
     col = np.where(spark[..., None], np.minimum(col * 1.45, 255), col)
     col *= (1 + 0.035 * noise(seed + 2, 20))[..., None]
@@ -178,14 +179,17 @@ def tweed_tex(seed):
 
 
 def diamond_tex(seed):
-    base = weave(seed, (168, 126, 84), c=6.0)
-    P = 26.0
-    d1 = np.abs(((xx + yy) % P) - P / 2)
-    d2 = np.abs(((xx - yy) % P) - P / 2)
-    line = np.clip(1.8 - np.minimum(d1, d2), 0, 1)
-    thin = np.clip(1.0 - np.abs(np.minimum(d1, d2) - 3.2), 0, 1)
-    base = base * (1 - 0.65 * line)[..., None] + rgb((88, 48, 28))[None, None] * (0.65 * line)[..., None] * 0.6
-    base = base * (1 - 0.4 * thin)[..., None] + rgb((222, 200, 160))[None, None] * (0.4 * thin)[..., None]
+    # Tela AC30: marrone-bordo' scuro, doppio filo chiaro a rombi alti con un filo rosso in mezzo.
+    base = weave(seed, (92, 50, 42), c=4.0)
+    PX, PY = 32.0, 44.0
+    k = PX * PY / math.hypot(PX, PY)  # da fase a distanza in pixel
+    for sgn in (1, -1):
+        ph = (xx / PX + sgn * yy / PY) % 1.0
+        d = np.abs(ph - 0.5) * k
+        red = np.clip(1.1 - d, 0, 1) * 0.75
+        base = base * (1 - red)[..., None] + rgb((176, 44, 44))[None, None] * red[..., None]
+        light = np.clip(1.25 - np.abs(d - 1.9), 0, 1)
+        base = base * (1 - light)[..., None] + rgb((226, 218, 188))[None, None] * light[..., None]
     return base
 
 
@@ -246,7 +250,7 @@ def knob_body(img, cx, cy, r, style):
     X, Y = xx - cx * S, yy - cy * S
     d = np.sqrt(X * X + Y * Y)
     th = np.arctan2(Y, X)
-    R = r * S
+    R = r * S * (0.78 if style == 'pointed' else 1.0)
     disk = np.clip(R - d + 0.5, 0, 1)
     drop_shadow(img, disk, 2.5, 4, 3.0, 0.6)
     spec_amt = 55
@@ -284,10 +288,10 @@ def knob_body(img, cx, cy, r, style):
         h = np.where(d > 0.7 * R, knurl * 0.35 + (R - d) / R * 2, 0.55 + 0.2 * dome(d, 0.7 * R))
         put(img, disk, rgb((236, 226, 196))[None, None] * (0.45 + 0.75 * shade(h * 4, 1.0))[..., None])
         spec_amt = 30
-    elif style == 'brown':
-        h = dome(d, R) * 1.2
-        put(img, disk, rgb((96, 52, 28))[None, None] * (0.45 + 1.2 * shade(h * 8, 1.0))[..., None])
-        spec_amt = 60
+    elif style == 'pointed':  # solo la base: l'ala a punta gira, la disegna ui.cpp (PointedKnob)
+        h = np.clip((R - d) / (0.45 * R), 0, 1) * 3
+        put(img, disk, rgb((26, 26, 28))[None, None] * (0.5 + 1.4 * shade(h * 3, 1.0))[..., None])
+        spec_amt = 25
     elif style == 'alu':
         rings = 0.5 + 0.5 * np.sin(d * 3.1)
         sh = shade(np.clip(1 - d / R, 0, 1) * 1.5, 3)
@@ -311,11 +315,12 @@ def knob_body(img, cx, cy, r, style):
     img += (spec * disk * spec_amt)[..., None]
 
 
-# indice: (colore, r0, r1, seconda linea bianca sulla gonna)
-POINTER = {'plexi': ((24, 20, 14), 0.0, 0.58, True), 'plexi80': ((24, 20, 14), 0.0, 0.58, True),
+# indice: (colore, r0, r1, forma: ModelFace.knob in model_faces.h)
+ROUND, SKIRT, POINTED = 0, 1, 2
+POINTER = {'plexi': ((24, 20, 14), 0.0, 0.58, SKIRT), 'plexi80': ((24, 20, 14), 0.0, 0.58, SKIRT),
            'blackface': ((240, 240, 240), 0.62, 0.96, False), 'pedal': ((245, 245, 245), 0.2, 0.9, False),
            'chrome': ((24, 24, 24), 0.25, 0.9, False), 'cream': ((40, 26, 18), 0.15, 0.92, False),
-           'brown': ((240, 226, 190), 0.2, 0.92, False), 'alu': ((20, 20, 22), 0.38, 0.92, False),
+           'pointed': ((244, 244, 240), 0.5, 0.98, POINTED), 'alu': ((20, 20, 22), 0.38, 0.92, False),
            'soft': ((16, 62, 72), 0.22, 0.74, False)}
 
 
@@ -336,7 +341,7 @@ FACES = [
          edge=(190, 194, 200), trim=(200, 204, 210)),
     dict(key='tweed', kind=AMP, name='Tweed Grit', model='Tweed anni \u201950',
          tolex='tweed', grille=('weave', (118, 50, 38)), piping=(60, 40, 24),
-         panel=('chrome',), knob='brown', tick=(40, 40, 44), lab=(36, 30, 26),
+         panel=('chrome',), knob='pointed', tick=(40, 40, 44), lab=(36, 30, 26),
          edge=(190, 192, 198)),
     dict(key='blonde', kind=AMP, name='Blues', model='Blonde anni \u201960',
          tolex=(222, 206, 168), grille=('weave', (110, 46, 36)), piping=(244, 236, 214),
@@ -344,12 +349,12 @@ FACES = [
          edge=(220, 200, 160)),
     dict(key='topboost', kind=AMP, name='Jangle', model='Britannico top boost',
          tolex=(30, 30, 30), grille=('diamond',), piping=(226, 214, 186),
-         panel=('brushed', (214, 128, 74), (156, 82, 42)), knob='cream', tick=(46, 24, 10), lab=(40, 20, 8),
-         edge=(206, 130, 80)),
+         panel=('brushed', (122, 24, 40), (84, 14, 26)), knob='pointed', tick=(240, 226, 214), lab=(248, 238, 226),
+         edge=(214, 186, 120)),
     dict(key='highgain', kind=AMP, name='Metal', model='High gain moderno',
          tolex=(22, 22, 24), grille=('mesh',), piping=(90, 92, 98),
          panel=('black', (20, 20, 22)), knob='pedal', tick=(220, 220, 224), lab=(236, 236, 240),
-         edge=(120, 122, 128), trim=(200, 40, 40)),
+         edge=(120, 122, 128), strip=(210, 40, 40)),
     dict(key='cab', kind=CAB, name='Solo cabinet', model='Cabinet',
          tolex=(30, 30, 30), grille=('wheat',), piping=(236, 226, 200),
          panel=('black', (30, 30, 32)), knob='chrome', tick=(220, 220, 220), lab=(236, 236, 236),
@@ -451,6 +456,8 @@ def amp_bg(f, img):
     put(img, pmk, pan)
     if 'trim' in f:
         put(img, mask_rr((p[0] + 6, p[1] + 2.5, p[2] - 6, p[1] + 4), 0.5), rgb(f['trim']))
+    if 'strip' in f:  # filetto fra tela e pannello, lontano dalle etichette
+        put(img, mask_rr((p[0] + 6, 118.7, p[2] - 6, 120.3), 0.5), rgb(f['strip']))
     if f['kind'] == CAB:  # piastra a vista con viti in tutti gli angoli
         for sx, sy in ((18, 130), (W - 18, 130)):
             screw(img, sx, sy, 3.2)
@@ -530,6 +537,25 @@ def background(f):
 
 
 
+def with_pointed_knobs(q):
+    """Per l'app, che mostra la faccia ferma: le ali a meta' corsa (PointedKnob in ui.cpp)."""
+    k = 4
+    im = q.convert('RGB').resize((W * k, H_ * k), Image.LANCZOS)
+    dr = ImageDraw.Draw(im)
+
+    def wing(cx, cy, half, tip, col):
+        r = KR
+        pts = [(-half, 0.92), (-half, -0.25), (-tip, -1.08), (tip, -1.08), (half, -0.25), (half, 0.92)]
+        dr.polygon([((cx + 0.5 + x * r) * k, (cy + 0.5 + y * r) * k) for x, y in pts], fill=col)
+
+    for cx in KX:
+        wing(cx, KY, 0.27, 0.10, (12, 12, 13))
+        wing(cx, KY, 0.17, 0.05, (54, 54, 58))
+        dr.rectangle([(cx + 0.5 - 1.2) * k, (KY + 0.5 - 0.98 * KR) * k, (cx + 0.5 + 1.2) * k, (KY + 0.5 - 0.5 * KR) * k],
+                     fill=(244, 244, 240))
+    return im.resize((W, H_), Image.LANCZOS).quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+
+
 def rgb565(c):
     r, g, b = (int(v) for v in c)
     return ((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (b >> 3)
@@ -567,17 +593,18 @@ def main():
         parts.append(carray(ident + '_lum', 'uint8_t', lum, 16, '%3d'))
         parts.append(carray(ident + '_data', 'uint8_t', list(data), 20, '%d'))
         parts.append('\n')
-        ptr, r0, r1, skirt = POINTER[f['knob']]
+        ptr, r0, r1, shape = POINTER[f['knob']]
         table.append('    {%d, %d, %d, %d, %d, %d, %d, %s_pal, %s_lum, %s_data, %d},' % (
             num, KIND_CODE[f['kind']], rgb565(f.get('lab', DEFAULT_LABEL)), rgb565(ptr),
-            int(round(r0 * 100)), int(round(r1 * 100)), 1 if skirt else 0, ident, ident, ident, len(data)))
+            int(round(r0 * 100)), int(round(r1 * 100)), shape, ident, ident, ident, len(data)))
         print('%2d %-10s %6d bytes' % (num, f['key'], len(data)))
         if args.png:
             os.makedirs(args.png, exist_ok=True)
             q.convert('RGB').save(os.path.join(args.png, 'face_%02d_%s.png' % (num, f['key'])))
         if args.app:
             os.makedirs(APP_DIR, exist_ok=True)
-            q.save(os.path.join(APP_DIR, '%d.png' % num), optimize=True)
+            still = with_pointed_knobs(q) if shape == POINTED else q
+            still.save(os.path.join(APP_DIR, '%d.png' % num), optimize=True)
     print('total %d bytes (%.1f KB)' % (total, total / 1024))
 
     with open(OUT, 'w', encoding='utf-8') as out:

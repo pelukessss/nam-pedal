@@ -1042,6 +1042,28 @@ FaceView Ui::CurrentFace() const
     return model_face_(Sound().model[channel_]);
 }
 
+// The turning part of a black "chicken head" knob: a wing with a blunt tail
+// and a narrow tip, wider than the base in the bitmap. Black in bypass too.
+// Same outline as with_pointed_knobs() in tools/make_faces.py.
+static void PointedKnob(Canvas& c, float cx, float cy, float r, float sn, float cs)
+{
+    const auto wing = [&](float ox, float oy, float half, float tip, uint16_t col, int alpha) {
+        const float shape[6][2] = {{-half, 0.92f}, {-half, -0.25f}, {-tip, -1.08f},
+                                   {tip, -1.08f},  {half, -0.25f},  {half, 0.92f}};
+        float xy[12];
+        for(int i = 0; i < 6; i++)
+        {
+            const float x = shape[i][0] * r, y = shape[i][1] * r;
+            xy[2 * i]     = cx + ox + x * cs - y * sn;
+            xy[2 * i + 1] = cy + oy + x * sn + y * cs;
+        }
+        c.ConvexPoly(xy, 6, col, alpha);
+    };
+    wing(1.8f, 2.8f, 0.30f, 0.12f, Hex(0x000000), 6); // shadow
+    wing(0.0f, 0.0f, 0.27f, 0.10f, Hex(0x0c0c0d), 15);
+    wing(0.0f, 0.0f, 0.17f, 0.05f, Hex(0x36363a), 15); // lit top edge
+}
+
 // PLAY on a model's face: the face fills the screen; the name plate holds
 // code, cab marks, A|B pill (B = EQ, E2 held), channel badge, name and model,
 // with the IN and OUT bars at its sides; the three knobs sit over E1, E2, E3.
@@ -1084,7 +1106,9 @@ void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
         const float a  = (-135.0f + 270.0f * fr) * 3.14159265f / 180.0f;
         const float sn = std::sin(a), cs = std::cos(a);
         const float cx = kFaceKnobX[i] + 0.5f, cy = kFaceKnobY + 0.5f;
-        if(f.skirt)
+        if(f.knob == (uint8_t)FaceKnob::POINTED)
+            PointedKnob(c, cx, cy, r, sn, cs);
+        if(f.knob == (uint8_t)FaceKnob::SKIRT)
             c.Line(cx + 0.62f * r * sn, cy - 0.62f * r * cs, cx + 0.98f * r * sn, cy - 0.98f * r * cs, 2.2f,
                    active_ ? Hex(0xf0f0f0) : Hex(0xe0e0e0));
         const float r0 = f.ptr_from * r / 100.0f, r1 = f.ptr_to * r / 100.0f;
