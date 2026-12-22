@@ -49,6 +49,8 @@ LIGHT /= np.linalg.norm(LIGHT)
 KX = [53, 160, 267]
 KY = 172
 KR = 25
+# Manopole a punta: piu' grandi, come sugli ampli veri (kPointedKnobY/R in model_faces.h).
+PKY, PKR = 176, 33
 VAL_Y = 210  # finestrelle dei valori (ui.cpp RenderFace)
 
 # ------------------------------------------------------------------ helpers (2x float)
@@ -232,10 +234,10 @@ def brushed_h(seed, col, amt=0.06):
 
 
 # ------------------------------------------------------------------ manopole (corpo fisso)
-def ticks(img, cx, cy, r, n, col):
+def ticks(img, cx, cy, rad, n, col):
     for i in range(n):
         a = math.radians(-135 + 270 * i / (n - 1))
-        rr = (r + 7) * S
+        rr = rad * S
         tx, ty = cx * S + rr * math.sin(a), cy * S - rr * math.cos(a)
         s = (1.6 if i in (0, n - 1) else 1.1) * S
         d = np.sqrt((xx - tx) ** 2 + (yy - ty) ** 2)
@@ -516,9 +518,11 @@ def background(f):
     plate = rgb((12, 14, 13))[None, None] * (1 + 0.6 * np.clip(1 - (yy - pl[1] * S) / (30 * S), 0, 1))[..., None]
     put(img, im_, plate * inner_shadow(im_, 3, 0.5)[..., None])
     tick = f.get('tick', (236, 246, 238))
+    pointed = f['knob'] == 'pointed'
+    ky, kr = (PKY, PKR) if pointed else (KY, KR)
     for cx in KX:
-        ticks(img, cx, KY, KR, 11, tick)
-        knob_body(img, cx, KY, KR, f['knob'])
+        ticks(img, cx, ky, kr + (4 if pointed else 7), 11, tick)
+        knob_body(img, cx, ky, kr, f['knob'])
     # Finestrelle dei valori sotto le manopole, incassate nel pannello: ombra
     # interna in alto, labbro chiaro in basso. Larghe quanto "-30 dB" in Mono12
     # + 12 (55 px), come in ui.cpp RenderFace, che ci scrive solo il valore.
@@ -544,14 +548,14 @@ def with_pointed_knobs(q):
     dr = ImageDraw.Draw(im)
 
     def wing(cx, cy, half, tip, col):
-        r = KR
+        r = PKR
         pts = [(-half, 0.92), (-half, -0.25), (-tip, -1.08), (tip, -1.08), (half, -0.25), (half, 0.92)]
         dr.polygon([((cx + 0.5 + x * r) * k, (cy + 0.5 + y * r) * k) for x, y in pts], fill=col)
 
     for cx in KX:
-        wing(cx, KY, 0.27, 0.10, (12, 12, 13))
-        wing(cx, KY, 0.17, 0.05, (54, 54, 58))
-        dr.rectangle([(cx + 0.5 - 1.2) * k, (KY + 0.5 - 0.98 * KR) * k, (cx + 0.5 + 1.2) * k, (KY + 0.5 - 0.5 * KR) * k],
+        wing(cx, PKY, 0.27, 0.10, (12, 12, 13))
+        wing(cx, PKY, 0.17, 0.05, (54, 54, 58))
+        dr.rectangle([(cx + 0.5 - 1.2) * k, (PKY + 0.5 - 0.98 * PKR) * k, (cx + 0.5 + 1.2) * k, (PKY + 0.5 - 0.5 * PKR) * k],
                      fill=(244, 244, 240))
     return im.resize((W, H_), Image.LANCZOS).quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
 
