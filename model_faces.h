@@ -21,6 +21,9 @@ constexpr int kFaceKnobX[3] = {53, 160, 267}; // knob centres, over E1, E2, E3
 constexpr int kFaceKnobY    = 172;
 constexpr int kFaceKnobR    = 25;
 
+// The amp that recalls no other one: for models without a picture too.
+constexpr int kStandardFace = 16;
+
 enum class FaceKind : uint8_t
 {
     AMP   = 0, // amp or cab: grille on top, panel below

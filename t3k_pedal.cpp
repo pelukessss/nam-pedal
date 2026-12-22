@@ -180,7 +180,7 @@ static_assert(sizeof(PresetEntry) == 64, "PresetEntry must be 64 bytes");
 
 // ── Hardware objects ──────────────────────────────────────────────────────
 
-static constexpr const char* kFirmwareVersion = "0.14";
+static constexpr const char* kFirmwareVersion = "0.15";
 
 static DaisySeed hw;
 static St7789    lcd;
@@ -1166,9 +1166,10 @@ static void InitModelIcons()
 
 // Full-screen faces for PLAY (model_faces.cpp): the bank's picture number
 // picks the face too. The faces the library uses are inflated into SDRAM at
-// boot, one slot per face (75 KB each, 1.1 MB for all 15), and shared by the
-// models that use the same one.
-static constexpr int        kFaceSlots = 15;
+// boot, one slot per face (75 KB each, 1.2 MB for all 16), and shared by the
+// models that use the same one. A model without a picture, or with one this
+// firmware does not know, gets the standard face.
+static constexpr int        kFaceSlots = 16;
 static uint8_t DSY_SDRAM_BSS face_px[kFaceSlots][kFaceW * kFaceH];
 static const ModelFace*     face_slot[kFaceSlots];
 static int                  model_face[kMaxModels]; // slot, or -1
@@ -1181,7 +1182,11 @@ static void InitModelFaces()
     for(int i = 0; i < kMaxModels; i++)
     {
         model_face[i]        = -1;
-        const ModelFace* face = i < num_models ? FindModelFace(BankIconNum(i)) : nullptr;
+        if(i >= num_models)
+            continue;
+        const ModelFace* face = FindModelFace(BankIconNum(i));
+        if(!face)
+            face = FindModelFace(kStandardFace);
         if(!face)
             continue;
         int s = 0;

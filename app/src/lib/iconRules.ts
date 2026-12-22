@@ -14,7 +14,8 @@
 // 3. No rule: the fallback picture for the family and the tone type.
 //
 // An entry with two captures (NAM -> NAM) takes a rule match over a
-// fallback, then the amp over the preamp and the pedal, then block 1.
+// fallback, then the amp over the preamp and the pedal, then block 1. A
+// capture that says nothing of itself (no gear, no tone) comes last.
 //
 // Rules and fallbacks are the user's to edit (IconRulesDialog), kept in
 // localStorage and in backups; the defaults are in iconRulesDefault.ts.
@@ -238,7 +239,7 @@ export function chooseIcon(info: CaptureInfo, set: IconRuleSet, isIcon: (id: str
 }
 
 const KIND_RANK: Record<string, number> = { preamp: 1, 'cab-412': 2, overdrive: 3, distortion: 3, fuzz: 3, boost: 3 };
-const rank = (c: Omit<IconChoice, 'block'>) => (c.rule ? 0 : 10) + (KIND_RANK[c.icon] ?? 0);
+const rank = (c: Omit<IconChoice, 'block'>) => (c.rule ? 0 : c.family || c.toneType ? 10 : 20) + (KIND_RANK[c.icon] ?? 0);
 
 /** Picture for a library entry from its NAM blocks, or null when nothing fits. */
 export function autoIcon(p: Preset, set: IconRuleSet, isIcon: (id: string) => boolean): IconChoice | null {

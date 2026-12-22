@@ -1,6 +1,6 @@
 // Picture of a library entry for the pedal's PLAY screen: one of the
 // built-in pictures (lib/builtinIcons.ts), which the firmware carries too, or
-// none. The bank stores only its number, which also picks the full-screen
+// none (the pedal then shows the standard amp's face). The bank stores only its number, which also picks the full-screen
 // amp face PLAY shows (in colour with the effect on, in greys in bypass). By default the icon rules
 // (lib/iconRules.ts) pick it from the captures; choosing one here keeps it.
 import { ImageOff, ListChecks, Wand2 } from 'lucide-react';
@@ -32,6 +32,7 @@ function explain(c: IconChoice | null, twoBlocks: boolean): string {
 
 export function IconPicker({ preset, choice, onChange, onAuto, onRules }: Props) {
   const current = iconById(preset.icon);
+  const face = current ?? iconById('standard');
   const auto = isAutoIcon(preset);
   const suggested = iconById(choice?.icon);
   return (
@@ -41,7 +42,7 @@ export function IconPicker({ preset, choice, onChange, onAuto, onRules }: Props)
         {current ? <img className="icon-preview" src={builtinUrl(current)} alt="" /> : <div className="icon-preview empty" />}
         <div className="icon-side">
           <span className="muted small">
-            {current ? current.label : 'Nessuna icona: il pedale mostra solo il nome.'}
+            {current ? current.label : 'Nessuna icona: il pedale mostra la faccia standard.'}
             {auto ? ' · automatica' : ' · scelta a mano'}
           </span>
           {auto && preset.nam && <span className="muted small">{explain(choice, !!preset.nam2)}</span>}
@@ -68,9 +69,9 @@ export function IconPicker({ preset, choice, onChange, onAuto, onRules }: Props)
           </div>
         </div>
       </div>
-      {current && (
+      {face && (
         <figure className="face-preview">
-          <img src={faceUrl(current)} alt={`Faccia ${current.label}`} width={320} height={240} />
+          <img src={faceUrl(face)} alt={`Faccia ${face.label}`} width={320} height={240} />
           <figcaption className="muted small">
             Faccia a schermo intero: le tre manopole sono E1, E2, E3 (GAIN, VOL, PRE; con E2 tenuto BASS, MID,
             TRE). In bypass il pedale la mostra in grigi.
