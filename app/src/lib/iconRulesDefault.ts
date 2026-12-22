@@ -46,6 +46,8 @@ const ROWS: Row[] = [
   ['us-blackface', AMP, 100, 'blackface*, black face, bf, silverface*, silver face, sf, ab763, aa763, aa1069, ab568, ab165, aa864, aa964, bassman 50, bassman 100, bassman 135, bassman ten'],
   ['us-blackface', AMP, 100, 'hot rod deluxe, hotrod deluxe, hot rod deville, hotrod deville, hrd, blues junior, blues jr, bluesjr, tonemaster, tone master, pro junior, champion*, frontman, cyber twin, mustang'],
   ['us-blackface', AMP, 100, 'dumble, ods, overdrive special, steel string singer, sss, two rock, tworock, bludotone, fuchs, ods100, ods 100, odr, zinky, alessandro, carr, carr skylark, tone king, imperial, headstrong, lil king'],
+  // Supro: silver cloth, so by looks it goes here and not with the tweeds.
+  ['us-blackface', AMP, 100, 'supro*, thunderbolt, dual tone, coronado, black magick'],
   // --- British heads with a black front panel ------------------------------
   ['brit-black', AMP, 100, 'hiwatt*, dr103, dr 103, dr504, dr 504, custom 100, custom 50, dr201, sa212, sound city, laney supergroup, supergroup, la100bl, la 100bl'],
   ['us-blackface', AMP, 100, 'jazz chorus, jc120, jc 120, jc40, jc 40, jc22, roland jc, roland cube, polytone, acoustic 360, lone star, lonestar, mesa lonestar'],
@@ -56,7 +58,7 @@ const ROWS: Row[] = [
   // --- Tweed: the 50s Fender circuits and the American amps of that age ----
   ['us-tweed', AMP, 105, 'tweed*, 5e3*, 5f1, 5f2, 5f2a, 5f4, 5f6, 5f6a, 5f8, 5f8a, 5e5, 5e7, 5e8, 5d3, 5c1, 5f11, 5g9'],
   ['us-tweed', AMP, 105, '59 bassman, 1959 bassman, bassman 59, bassman ltd, 57 deluxe, 57 custom, 57 champ, 57 twin, 57 bandmaster, 1957, high powered tweed, high power tweed, tweed deluxe, tweed champ, tweed twin, tweed pro, tweed harvard, harvard'],
-  ['us-tweed', AMP, 100, 'blues deluxe, blues deville, bassbreaker, bass breaker, supro*, valco, thunderbolt, dual tone, coronado, black magick, gibson ga*, ga40, ga 40, ga5, ga 5, ga20, ga 20, ga79, les paul amp, skylark, kalamazoo, silvertone, airline, national, gretsch amp, danelectro amp, harmony amp, magnatone*'],
+  ['us-tweed', AMP, 100, 'blues deluxe, blues deville, bassbreaker, bass breaker, valco, gibson ga*, ga40, ga 40, ga5, ga 5, ga20, ga 20, ga79, les paul amp, skylark, kalamazoo, silvertone, airline, national, gretsch amp, danelectro amp, harmony amp, magnatone*'],
   ['us-tweed', AMP, 100, 'victoria*, lazy j, lazyj, swart*, space tone, atomic space tone, dr z carmen, dr z route 66, clark amplification, tyler, kendrick, 3rd power'],
   ['us-tweed', AMP, 70, 'champ, bassman', 'blackface, silverface, bassman 50, bassman 100, bassman 135, 6g'],
 

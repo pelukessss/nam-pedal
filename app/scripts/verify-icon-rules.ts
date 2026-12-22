@@ -67,7 +67,7 @@ const cases: Case[] = [
   C('us-tweed', '59 Bassman LTD'),
   C('us-tweed', 'Fender \'59 Bassman', 'amp'),
   C('us-tweed', 'Tweed Champ 5F1'),
-  C('us-tweed', 'Supro 1624T Dual Tone'),
+  C('us-blackface', 'Supro 1624T Dual Tone'),
   C('us-tweed', 'Gibson GA-40 Les Paul'),
   C('us-tweed', 'Fender Blues Deluxe'),
   C('us-tweed', 'Victoria 20112'),
