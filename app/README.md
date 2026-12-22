@@ -32,6 +32,16 @@ passano dalla seriale USB (firmware 0.6 o successivo).
   `preset_io.h` e `src/lib/presets.ts`), che il pedale applica come un Salva.
 - **Backup** su file JSON (libreria, preset, impostazioni e file locali) e **mappa MIDI** per la Helix.
 - **Install firmware** scarica le release di questo repository, non quelle TONE3000.
+- **Installabile e offline.** Dopo la prima apertura con la rete l'app si apre anche senza (**Installa app** in alto, o
+  dalla barra degli indirizzi di Chrome/Edge). `src/sw.js` tiene nel browser una copia completa della build: pagina,
+  facce, icone e, quando c'è una release, il firmware. Senza rete funzionano i file `.nam` / `.wav` dal computer, la
+  conversione, la scrittura e la lettura via USB, i preset, il backup e **Installa firmware**. I modelli TONE3000 della
+  libreria restano salvati nel browser quando vengono scaricati. Serve la rete per accedere a TONE3000, scegliere
+  modelli nuovi e per i suoni di prova dell'anteprima.
+- **Aggiornamenti.** Una versione nuova si scarica da sola e si attiva alla prossima apertura; se l'app è già in uso
+  compare **Aggiorna ora**. La pagina non si ricarica mai da sola a libreria aperta, per non interrompere una scrittura
+  sul pedale. `scripts/build-sw.mjs`, ultimo passo di `npm run build`, scrive l'elenco dei file e la versione;
+  `npm run dev` non usa il service worker (per provarlo: `npm run build` e `npm run preview`).
 
 Pubblicazione: GitHub Pages del repository (`/nam-pedal/app/`), con il segreto `T3K_PUBLISHABLE_KEY`
 nell'ambiente "Pages" (chiave `t3k_pub_…` con `https://pelukessss.github.io/nam-pedal/app` registrato come

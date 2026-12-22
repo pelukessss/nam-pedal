@@ -129,7 +129,7 @@ export function PresetPreview({ index, preset, checking, input, onInput }: Props
     } catch (e) {
       rig.current = null;
       if (!mounted.current) return;
-      setError(e instanceof Error ? e.message : String(e));
+      setError(!navigator.onLine ? 'sei offline e i suoni di prova arrivano da internet' : e instanceof Error ? e.message : String(e));
       setState('idle');
     }
   };

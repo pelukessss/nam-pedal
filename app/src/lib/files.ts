@@ -6,6 +6,9 @@
 // without picking the file again. The id goes into the bank like a TONE3000
 // model id; local ids have the top bit set (TONE3000 ids are far below 2^31),
 // so "Read from pedal" tells the two apart.
+//
+// Files downloaded from TONE3000 are kept too (Cache Storage), for when the app
+// is used offline; online the download always comes first.
 
 import { t3kClient } from '../client';
 import type { Model, Tone } from '../types';
@@ -78,6 +81,8 @@ export function localBlock(id: number, fileName: string, ir: boolean): { tone: T
 
 /** Stores a picked file and returns its block. */
 export async function addLocalFile(file: File) {
+  // The browser may hold the only copy: ask it not to evict it when short of space.
+  void navigator.storage?.persist?.().catch(() => {});
   const bytes = await file.arrayBuffer();
   const id = localId(bytes);
   await putLocalFile({ id, name: file.name, bytes });
@@ -91,9 +96,62 @@ export async function fetchModelFile(url: string): Promise<ArrayBuffer> {
     if (!f) throw new Error('File non più presente in questo browser: caricalo di nuovo dal computer.');
     return f.bytes;
   }
-  const res = await t3kClient.fetchFile(url);
-  if (!res.ok) throw new Error(`Download non riuscito: ${res.status}`);
-  return res.arrayBuffer();
+  let bytes: ArrayBuffer;
+  try {
+    const res = await t3kClient.fetchFile(url);
+    // A refusal (tone deleted or made private) is an answer; a server error is like being offline.
+    if (!res.ok && res.status < 500) throw new DownloadRefusedError(`Download non riuscito: ${res.status}`);
+    if (!res.ok) throw new Error(`Download non riuscito: ${res.status}`);
+    bytes = await res.arrayBuffer();
+  } catch (err) {
+    if (err instanceof DownloadRefusedError) throw err;
+    const kept = await keptDownload(url);
+    if (kept) return kept;
+    if (!navigator.onLine) throw new Error('sei offline e questo file di TONE3000 non è ancora stato scaricato in questo browser.');
+    throw err;
+  }
+  await keepDownload(url, bytes);
+  return bytes;
+}
+
+class DownloadRefusedError extends Error {}
+
+// Copies of TONE3000 files, by model_url. Not the service worker's cache, which
+// is replaced at every version of the app.
+const DOWNLOADS = 'nam-pedal-models';
+
+async function keepDownload(url: string, bytes: ArrayBuffer): Promise<void> {
+  try {
+    await (await caches.open(DOWNLOADS)).put(url, new Response(bytes));
+  } catch {
+    // Storage full or disabled: the file just won't be there offline.
+  }
+}
+
+async function keptDownload(url: string): Promise<ArrayBuffer | null> {
+  try {
+    const res = await (await caches.open(DOWNLOADS)).match(url);
+    return res ? await res.arrayBuffer() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Fetches a file for offline use unless there is a copy already. */
+export async function keepForOffline(url: string): Promise<void> {
+  if (isLocalUrl(url) || (await keptDownload(url))) return;
+  await fetchModelFile(url);
+}
+
+/** Drops the copies of files that are no longer in the library. */
+export async function pruneDownloads(urls: string[]): Promise<void> {
+  try {
+    const cache = await caches.open(DOWNLOADS);
+    const used = new Set(urls);
+    for (const req of await cache.keys()) if (!used.has(req.url)) await cache.delete(req);
+  } catch {
+    // Storage disabled: nothing to drop.
+  }
 }
 
 // Backups carry local files as base64.

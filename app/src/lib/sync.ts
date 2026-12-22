@@ -3,7 +3,8 @@
 // (Get Model -> Get Tone -> List Models), and each local file id to the file
 // kept in this browser. Blocks that can't be resolved (id 0 from an older bank
 // or a command-line pack, a tone made private or deleted, a local file this
-// browser doesn't have) are left empty and reported in `warnings`.
+// browser doesn't have) are left empty and reported in `warnings`. When TONE3000
+// can't answer (offline), models already in this browser's library are used.
 
 import type { Block, NamBlock, Preset } from './flash';
 import { MAX_MODELS, emptyModel, isNamFile, isIrFile } from './flash';
@@ -24,12 +25,30 @@ export interface SyncResult {
   warnings: string[];
 }
 
-async function resolveBlock(client: SyncClient, modelId: number, want: 'nam' | 'ir'): Promise<Block> {
+/** Blocks of the library in this browser, by model id. */
+function knownBlocks(library: Preset[]): Map<number, Block> {
+  const known = new Map<number, Block>();
+  for (const p of library) for (const b of [p.nam, p.nam2, p.ir]) if (b) known.set(b.model.id, b);
+  return known;
+}
+
+async function resolveBlock(client: SyncClient, modelId: number, want: 'nam' | 'ir', known: Map<number, Block>): Promise<Block> {
   if (isLocalId(modelId)) {
     const file = await getLocalFile(modelId);
     if (!file) throw new Error('file dal computer non presente in questo browser');
     return localBlock(modelId, file.name, want === 'ir');
   }
+  const mine = known.get(modelId);
+  if (mine && !navigator.onLine) return mine;
+  try {
+    return await resolveOnline(client, modelId, want);
+  } catch (err) {
+    if (mine) return mine;
+    throw navigator.onLine ? err : new Error('sei offline e il modello non è nella libreria di questo browser');
+  }
+}
+
+async function resolveOnline(client: SyncClient, modelId: number, want: 'nam' | 'ir'): Promise<Block> {
   const model = await client.getModel(modelId);
   const [tone, list] = await Promise.all([client.getTone(model.tone_id), client.listModels(model.tone_id)]);
   const models = list.data.filter(want === 'nam' ? isNamFile : isIrFile);
@@ -39,7 +58,8 @@ async function resolveBlock(client: SyncClient, modelId: number, want: 'nam' | '
   return { tone, models, model };
 }
 
-export async function resolvePedalBank(bank: PedalBank, client: SyncClient): Promise<SyncResult> {
+export async function resolvePedalBank(bank: PedalBank, client: SyncClient, library: Preset[]): Promise<SyncResult> {
+  const known = knownBlocks(library);
   const presets: Preset[] = [];
   const warnings: string[] = [];
 
@@ -54,7 +74,7 @@ export async function resolvePedalBank(bank: PedalBank, client: SyncClient): Pro
     if (!entry.namModelId) warn('blocco 1', 'non è collegato a un modello TONE3000 o a un file.');
     else {
       try {
-        nam = { ...(await resolveBlock(client, entry.namModelId, 'nam')), namJson: null };
+        nam = { ...(await resolveBlock(client, entry.namModelId, 'nam', known)), namJson: null };
       } catch (err) {
         warn('blocco 1', `non si è potuto caricare (${(err as Error).message}).`);
       }
@@ -66,7 +86,7 @@ export async function resolvePedalBank(bank: PedalBank, client: SyncClient): Pro
       if (!entry.block2ModelId) warn('blocco 2', 'non è collegato a un modello TONE3000 o a un file.');
       else {
         try {
-          const block = await resolveBlock(client, entry.block2ModelId, entry.block2);
+          const block = await resolveBlock(client, entry.block2ModelId, entry.block2, known);
           if (entry.block2 === 'nam') nam2 = { ...block, namJson: null };
           else ir = block;
         } catch (err) {
