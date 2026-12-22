@@ -35,9 +35,10 @@ enum class FaceKind : uint8_t
 
 enum class FaceKnob : uint8_t
 {
-    ROUND   = 0, // the bitmap has the whole knob, only the pointer line turns
-    SKIRT   = 1, // also a white line on the knob skirt (plexi)
-    POINTED = 2, // black "chicken head": the bitmap has the base, the wing turns
+    ROUND         = 0, // the bitmap has the whole knob, only the pointer line turns
+    SKIRT         = 1, // also a white line on the knob skirt (plexi)
+    POINTED       = 2, // black "chicken head": the bitmap has the base, the wing turns
+    POINTED_CREAM = 3, // the same in cream
 };
 
 struct ModelFace

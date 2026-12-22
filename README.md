@@ -29,7 +29,7 @@
 > **Fino a 64 modelli (firmware 0.18).** `kMaxModels` in `preset_io.h` passa da 16 a 64 (`MAX_MODELS` in
 > `app/src/lib/presets.ts` deve coincidere). Il banco non cambia formato né posizione: nei suoi 1,75 MB entrano 64
 > catene NAM + IR (circa 1,5 MB); se la libreria supera lo spazio, l'app lo dice prima di scrivere. Le facce
-> restano 16 in memoria (`kFaceSlots`), una per disegno e condivise fra i modelli. L'intestazione del dump dice
+> stanno in memoria una per disegno, condivise fra i modelli (`kFaceSlots`, 32 posti dal firmware 0.19). L'intestazione del dump dice
 > `maxmodels=64`; senza, l'app sa che il pedale legge solo i primi 16 e avvisa prima di scrivere la libreria.
 > L'elenco del comando `'B'` esce ora direttamente sulla USB, come i preset.
 >
@@ -50,9 +50,9 @@
 > (schermate `21_*` con icona, `22_*` senza).
 >
 > **Facce d'ampli a schermo intero (firmware 0.9).** Lo stesso numero dell'icona sceglie anche una faccia
-> 320×240 (`model_faces.cpp`, fatta da `tools/make_faces.py`): 9 ampli, uno standard, cabinet, overdrive, distorsore,
+> 320×240 (`model_faces.cpp`, fatta da `tools/make_faces.py`): 13 ampli, uno standard, cabinet, overdrive, distorsore,
 > fuzz, boost e preamp rack. Ogni faccia è uno sfondo fisso a 256 colori compresso in deflate (circa 35 KB,
-> 512 KB per tutte e 16), con tolex o scatola, tela, pannello, targhetta e corpo delle manopole; all'avvio il firmware decomprime in SDRAM quelle usate dalla libreria (`tinf/`, licenza zlib). In
+> 635 KB per tutte e 20), con tolex o scatola, tela, pannello, targhetta e corpo delle manopole; all'avvio il firmware decomprime in SDRAM quelle usate dalla libreria (`tinf/`, licenza zlib). In
 > PLAY la faccia riempie lo schermo, senza cornice: sopra si disegnano solo indici delle manopole (E1, E2, E3:
 > GAIN, VOL, PRE; con E2 tenuto BASS, MID, TRE), le tre finestrelle dei valori incassate nella faccia (firmware 0.14), il LED
 > dei pedali e, nella targhetta, codice, coni della cassa, pillola A|B accanto al badge CH, nome e modello,
@@ -61,7 +61,9 @@
 > senza icona, o con un numero che il firmware non conosce, mostra la faccia standard (n. 16, `kStandardFace`): prima
 > restava con il layout precedente, che ora si vede solo se la faccia non si decomprime. Dal firmware 0.16 il top boost ha
 > rombi chiari e pannello bordeaux, il blackface la tela a quadri; top boost e tweed hanno manopole nere a punta: nella
-> bitmap c'è solo la base, l'ala che gira la disegna `ui.cpp` (`FaceKnob::POINTED`), più grandi delle altre dal firmware 0.17. L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
+> bitmap c'è solo la base, l'ala che gira la disegna `ui.cpp` (`FaceKnob::POINTED`), più grandi delle altre dal firmware 0.17. Dal
+> firmware 0.19 ci sono quattro facce in più: Boutique in legno, Boutique scamosciato, Boutique classe A (manopole a
+> punta crema, `FaceKnob::POINTED_CREAM`) e Britannico blu. L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
 > `tools/ui_preview.cpp` (schermate `3xx_*`).
 >
 > **Pagina "Capture" (firmware 0.10).** Dopo la pagina Canali, E2 premuto apre la pagina 5 di 5: per il

@@ -1043,9 +1043,10 @@ FaceView Ui::CurrentFace() const
 }
 
 // The turning part of a black "chicken head" knob: a wing with a blunt tail
-// and a narrow tip, wider than the base in the bitmap. Black in bypass too.
+// and a narrow tip, wider than the base in the bitmap: side is its edge, top the
+// face. The black one stays the same in bypass.
 // Same outline as with_pointed_knobs() in tools/make_faces.py.
-static void PointedKnob(Canvas& c, float cx, float cy, float r, float sn, float cs)
+static void PointedKnob(Canvas& c, float cx, float cy, float r, float sn, float cs, uint16_t side, uint16_t top)
 {
     const auto wing = [&](float ox, float oy, float half, float tip, uint16_t col, int alpha) {
         const float shape[6][2] = {{-half, 0.92f}, {-half, -0.25f}, {-tip, -1.08f},
@@ -1060,8 +1061,8 @@ static void PointedKnob(Canvas& c, float cx, float cy, float r, float sn, float 
         c.ConvexPoly(xy, 6, col, alpha);
     };
     wing(1.8f, 2.8f, 0.30f, 0.12f, Hex(0x000000), 6); // shadow
-    wing(0.0f, 0.0f, 0.27f, 0.10f, Hex(0x0c0c0d), 15);
-    wing(0.0f, 0.0f, 0.17f, 0.05f, Hex(0x36363a), 15); // lit top edge
+    wing(0.0f, 0.0f, 0.27f, 0.10f, side, 15);
+    wing(0.0f, 0.0f, 0.17f, 0.05f, top, 15); // lit top edge
 }
 
 // PLAY on a model's face: the face fills the screen; the name plate holds
@@ -1099,7 +1100,8 @@ void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
         frac[1] = (p.volume + 30) / 36.0f;
         frac[2] = s / (float)(kNumPresets - 1);
     }
-    const bool  pointed = f.knob == (uint8_t)FaceKnob::POINTED;
+    const bool  cream   = f.knob == (uint8_t)FaceKnob::POINTED_CREAM;
+    const bool  pointed = cream || f.knob == (uint8_t)FaceKnob::POINTED;
     const float r       = pointed ? kPointedKnobR : kFaceKnobR;
     for(int i = 0; i < 3; i++)
     {
@@ -1108,7 +1110,8 @@ void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
         const float sn = std::sin(a), cs = std::cos(a);
         const float cx = kFaceKnobX[i] + 0.5f, cy = (pointed ? kPointedKnobY : kFaceKnobY) + 0.5f;
         if(pointed)
-            PointedKnob(c, cx, cy, r, sn, cs);
+            PointedKnob(c, cx, cy, r, sn, cs, cream ? (active_ ? Hex(0x8c7c56) : Hex(0x7c7c7c)) : Hex(0x0c0c0d),
+                        cream ? (active_ ? Hex(0xf2e8cc) : Hex(0xe6e6e6)) : Hex(0x36363a));
         if(f.knob == (uint8_t)FaceKnob::SKIRT)
             c.Line(cx + 0.62f * r * sn, cy - 0.62f * r * cs, cx + 0.98f * r * sn, cy - 0.98f * r * cs, 2.2f,
                    active_ ? Hex(0xf0f0f0) : Hex(0xe0e0e0));

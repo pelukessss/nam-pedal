@@ -195,6 +195,49 @@ def diamond_tex(seed):
     return base
 
 
+def black_diamond_tex(seed):
+    # Tela nera a rombi sottili chiari, con il filo verde e quello rosso intrecciati.
+    base = weave(seed, (40, 38, 40), c=4.0)
+    PX, PY = 34.0, 50.0
+    k = PX * PY / math.hypot(PX, PY)
+    for sgn, tint in ((1, (150, 196, 172)), (-1, (206, 176, 172))):
+        d = np.abs((xx / PX + sgn * yy / PY) % 1.0 - 0.5) * k
+        line = np.clip(1.7 - d, 0, 1)
+        base = base * (1 - line)[..., None] + rgb(tint)[None, None] * line[..., None]
+    return base
+
+
+def sparkle_tex(seed):
+    # Tela grigio scuro con fili argento sparsi: i combo boutique in classe A.
+    base = weave(seed, (84, 80, 76), c=5.0)
+    spark = gaussian_filter((rng(seed + 5).random((HH, WW)) < 0.03).astype(np.float32), (0.5, 0.9)) * 2.6
+    return base + rgb((190, 186, 176))[None, None] * np.clip(spark, 0, 1)[..., None] * 0.55
+
+
+def light_check_tex(seed):
+    # Tela chiara a quadretti minuti, fili grigio-azzurri.
+    base = weave(seed, (255, 250, 232), c=5.0) * 1.25
+    dark = ((xx // 3) % 4 == 1) | ((yy // 3) % 4 == 1)
+    return np.where(dark[..., None], base * rgb((0.62, 0.65, 0.70))[None, None], base)
+
+
+def wood_tex(seed, col):
+    # Legno verniciato lucido: venature lunghe e morbide, poche fiamme.
+    n = gaussian_filter(rng(seed).standard_normal((HH, WW)).astype(np.float32), (7, 90))
+    n /= n.std() + 1e-6
+    fine = gaussian_filter(rng(seed + 1).standard_normal((HH, WW)).astype(np.float32), (0.7, 40))
+    fine /= fine.std() + 1e-6
+    rings = np.sin(yy / 9.0 + 2.6 * n)
+    v = 1 + 0.10 * n + 0.07 * rings + 0.05 * fine
+    v += 0.10 * np.exp(-(((yy / S) - 0.25 * (xx / S) - 20) / 26) ** 2)  # riflesso della vernice
+    return rgb(col)[None, None] * v[..., None] ** np.array([0.8, 1.15, 1.5], np.float32)
+
+
+def suede_tex(seed, col):
+    h = 0.05 * noise(seed, 0.7) + 0.05 * noise(seed + 1, 3) + 0.06 * noise(seed + 2, 16)
+    return rgb(col)[None, None] * (1 + h)[..., None]
+
+
 def mesh_tex(seed):
     p = 7.0
     ox = (yy // p) % 2 * (p / 2)
@@ -252,7 +295,7 @@ def knob_body(img, cx, cy, r, style):
     X, Y = xx - cx * S, yy - cy * S
     d = np.sqrt(X * X + Y * Y)
     th = np.arctan2(Y, X)
-    R = r * S * (0.78 if style == 'pointed' else 1.0)
+    R = r * S * (0.78 if style.startswith('pointed') else 1.0)
     disk = np.clip(R - d + 0.5, 0, 1)
     drop_shadow(img, disk, 2.5, 4, 3.0, 0.6)
     spec_amt = 55
@@ -290,6 +333,10 @@ def knob_body(img, cx, cy, r, style):
         h = np.where(d > 0.7 * R, knurl * 0.35 + (R - d) / R * 2, 0.55 + 0.2 * dome(d, 0.7 * R))
         put(img, disk, rgb((236, 226, 196))[None, None] * (0.45 + 0.75 * shade(h * 4, 1.0))[..., None])
         spec_amt = 30
+    elif style == 'pointed_cream':
+        h = np.clip((R - d) / (0.45 * R), 0, 1) * 3
+        put(img, disk, rgb((214, 200, 164))[None, None] * (0.5 + 0.62 * shade(h * 3, 1.0))[..., None])
+        spec_amt = 12
     elif style == 'pointed':  # solo la base: l'ala a punta gira, la disegna ui.cpp (PointedKnob)
         h = np.clip((R - d) / (0.45 * R), 0, 1) * 3
         put(img, disk, rgb((26, 26, 28))[None, None] * (0.5 + 1.4 * shade(h * 3, 1.0))[..., None])
@@ -318,11 +365,12 @@ def knob_body(img, cx, cy, r, style):
 
 
 # indice: (colore, r0, r1, forma: ModelFace.knob in model_faces.h)
-ROUND, SKIRT, POINTED = 0, 1, 2
+ROUND, SKIRT, POINTED, POINTED_CREAM = 0, 1, 2, 3
 POINTER = {'plexi': ((24, 20, 14), 0.0, 0.58, SKIRT), 'plexi80': ((24, 20, 14), 0.0, 0.58, SKIRT),
            'blackface': ((240, 240, 240), 0.62, 0.96, False), 'pedal': ((245, 245, 245), 0.2, 0.9, False),
            'chrome': ((24, 24, 24), 0.25, 0.9, False), 'cream': ((40, 26, 18), 0.15, 0.92, False),
-           'pointed': ((244, 244, 240), 0.5, 0.98, POINTED), 'alu': ((20, 20, 22), 0.38, 0.92, False),
+           'pointed': ((244, 244, 240), 0.5, 0.98, POINTED),
+           'pointed_cream': ((40, 30, 24), 0.5, 0.98, POINTED_CREAM), 'alu': ((20, 20, 22), 0.38, 0.92, False),
            'soft': ((16, 62, 72), 0.22, 0.74, False)}
 
 
@@ -374,6 +422,22 @@ FACES = [
          tolex=(52, 66, 72), tolex_style='smooth', grille=('slats',), piping=(150, 170, 174),
          panel=('black', (36, 94, 105)), knob='soft', tick=(214, 232, 232), lab=(236, 246, 246),
          edge=(160, 180, 184)),
+    dict(key='wood', kind=AMP, name='Express', model='Boutique in legno',
+         tolex=(196, 98, 30), tolex_style='wood', grille=('wood', (206, 108, 36)), piping=(120, 52, 16),
+         panel=('wood', (138, 60, 20)), knob='pointed', tick=(250, 228, 190), lab=(255, 238, 208),
+         edge=(206, 160, 84)),
+    dict(key='suede', kind=AMP, name='Overdrive', model='Boutique scamosciato',
+         tolex=(134, 68, 36), tolex_style='suede', grille=('black_diamond',), piping=(206, 208, 210),
+         panel=('black', (24, 24, 26)), knob='pointed', tick=(228, 228, 228), lab=(240, 240, 240),
+         edge=(190, 192, 196)),
+    dict(key='classa', kind=AMP, name='Chime', model='Boutique classe A',
+         tolex=(30, 30, 31), grille=('sparkle',), piping=(226, 224, 216),
+         panel=('black', (22, 22, 24)), knob='pointed_cream', tick=(236, 228, 206), lab=(244, 238, 222),
+         edge=(168, 166, 160)),
+    dict(key='blue', kind=AMP, name='Lion', model='Britannico blu',
+         tolex=(44, 70, 122), tolex_style='smooth', grille=('light_check',), piping=(240, 238, 230),
+         panel=('brushed', (206, 208, 212), (164, 167, 173)), knob='pointed_cream', tick=(34, 36, 42), lab=(26, 28, 34),
+         edge=(214, 214, 208)),
     dict(key='od', kind=PED, name='Lead Solo', model='Overdrive verde', body=(40, 150, 84), knob='pedal'),
     dict(key='dist', kind=PED, name='Ritmica', model='Distorsore arancio', body=(232, 120, 28), knob='pedal'),
     dict(key='fuzz', kind=PED, name='Fuzz Lead', model='Fuzz rosso', body=(196, 32, 40), knob='chrome'),
@@ -384,7 +448,8 @@ FACES = [
 
 # Picture number (BuiltinIcon.num) of each face, in FACES order.
 NUMS = {'plexi': 1, 'brit80': 2, 'blackface': 3, 'tweed': 4, 'blonde': 5, 'topboost': 6, 'highgain': 7,
-        'cab': 8, 'od': 9, 'dist': 10, 'fuzz': 11, 'boost': 12, 'rack': 13, 'orange': 14, 'britblack': 15, 'standard': 16}
+        'cab': 8, 'od': 9, 'dist': 10, 'fuzz': 11, 'boost': 12, 'rack': 13, 'orange': 14, 'britblack': 15, 'standard': 16,
+        'wood': 17, 'suede': 18, 'classa': 19, 'blue': 20}
 KIND_CODE = {AMP: 0, CAB: 0, PED: 1, RACK: 2}
 DEFAULT_LABEL = (240, 250, 242)
 
@@ -403,6 +468,10 @@ def amp_bg(f, img):
     k = f['key']
     if f['tolex'] == 'tweed':
         img[:] = tweed_tex(10)
+    elif f.get('tolex_style') == 'wood':
+        img[:] = wood_tex(60, f['tolex'])
+    elif f.get('tolex_style') == 'suede':
+        img[:] = suede_tex(62, f['tolex'])
     elif f.get('tolex_style') == 'smooth':  # vinile liscio, goffratura appena accennata
         sh = shade(noise(10, 0.8) * 0.35, 1.0)
         img[:] = rgb(f['tolex'])[None, None] * (0.93 + 0.09 * sh)[..., None]
@@ -423,6 +492,14 @@ def amp_bg(f, img):
         cloth = diamond_tex(22)
     elif kind == 'mesh':
         cloth = mesh_tex(23)
+    elif kind == 'black_diamond':
+        cloth = black_diamond_tex(22)
+    elif kind == 'sparkle':
+        cloth = sparkle_tex(25)
+    elif kind == 'light_check':
+        cloth = light_check_tex(26)
+    elif kind == 'wood':
+        cloth = wood_tex(61, f['grille'][1])
     elif kind == 'slats':
         cloth = slats_tex(20)
     else:
@@ -447,6 +524,8 @@ def amp_bg(f, img):
         diag = 0.10 * np.exp(-(((xx / S) - 0.9 * (yy / S) - 40) / 30) ** 2)   # colpo di luce obliquo
         v = np.clip(env + diag, 0, 1.2)
         pan = np.stack([v * 236, v * 238, v * 244], -1) + 1.5 * noise(34, 0.6)[..., None]
+    elif pk[0] == 'wood':
+        pan = wood_tex(63, pk[1])
     elif pk[0] == 'solid':  # bianco pieno, senza grana
         pan = np.broadcast_to(rgb(pk[1])[None, None], (HH, WW, 3)).copy()
     elif pk[0] == 'flat':
@@ -518,7 +597,7 @@ def background(f):
     plate = rgb((12, 14, 13))[None, None] * (1 + 0.6 * np.clip(1 - (yy - pl[1] * S) / (30 * S), 0, 1))[..., None]
     put(img, im_, plate * inner_shadow(im_, 3, 0.5)[..., None])
     tick = f.get('tick', (236, 246, 238))
-    pointed = f['knob'] == 'pointed'
+    pointed = f['knob'].startswith('pointed')
     ky, kr = (PKY, PKR) if pointed else (KY, KR)
     for cx in KX:
         ticks(img, cx, ky, kr + (4 if pointed else 7), 11, tick)
@@ -541,7 +620,7 @@ def background(f):
 
 
 
-def with_pointed_knobs(q):
+def with_pointed_knobs(q, cream):
     """Per l'app, che mostra la faccia ferma: le ali a meta' corsa (PointedKnob in ui.cpp)."""
     k = 4
     im = q.convert('RGB').resize((W * k, H_ * k), Image.LANCZOS)
@@ -553,10 +632,10 @@ def with_pointed_knobs(q):
         dr.polygon([((cx + 0.5 + x * r) * k, (cy + 0.5 + y * r) * k) for x, y in pts], fill=col)
 
     for cx in KX:
-        wing(cx, PKY, 0.27, 0.10, (12, 12, 13))
-        wing(cx, PKY, 0.17, 0.05, (54, 54, 58))
+        wing(cx, PKY, 0.27, 0.10, (140, 124, 86) if cream else (12, 12, 13))
+        wing(cx, PKY, 0.17, 0.05, (242, 232, 204) if cream else (54, 54, 58))
         dr.rectangle([(cx + 0.5 - 1.2) * k, (PKY + 0.5 - 0.98 * PKR) * k, (cx + 0.5 + 1.2) * k, (PKY + 0.5 - 0.5 * PKR) * k],
-                     fill=(244, 244, 240))
+                     fill=POINTER['pointed_cream' if cream else 'pointed'][0])
     return im.resize((W, H_), Image.LANCZOS).quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
 
 
@@ -607,7 +686,7 @@ def main():
             q.convert('RGB').save(os.path.join(args.png, 'face_%02d_%s.png' % (num, f['key'])))
         if args.app:
             os.makedirs(APP_DIR, exist_ok=True)
-            still = with_pointed_knobs(q) if shape == POINTED else q
+            still = with_pointed_knobs(q, shape == POINTED_CREAM) if shape in (POINTED, POINTED_CREAM) else q
             still.save(os.path.join(APP_DIR, '%d.png' % num), optimize=True)
     print('total %d bytes (%.1f KB)' % (total, total / 1024))
 
