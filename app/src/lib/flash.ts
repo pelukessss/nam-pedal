@@ -11,7 +11,7 @@ import { CHAIN_AMP, CHAIN_AMP_CAB, CHAIN_IR, CHAIN_PEDAL, CHAIN_PREAMP, CHAIN_UN
 import { DfuDevice } from './webdfu';
 import type { FlashProgress } from './webdfu';
 import type { Model, Tone } from '../types';
-import { modelKey } from './presets';
+import { MAX_MODELS, modelKey } from './presets';
 import { iconById } from './builtinIcons';
 
 // A chain block: a tone with its selectable models and the active one.
@@ -52,8 +52,7 @@ export type Slot = 1 | 2;
 export const slotKind = (p: Preset, slot: Slot): BlockKind | null =>
   slot === 1 ? (p.nam && 'nam') : p.nam2 ? 'nam2' : p.ir ? 'ir' : null;
 
-// The firmware reads up to 16 bank entries (kMaxModels in t3k_pedal.cpp).
-export const MAX_MODELS = 16;
+export { MAX_MODELS };
 export const emptyModel = (): Preset => ({ nam: null, nam2: null, ir: null, name: '' });
 
 /** Name the bank stores for an entry (31 ASCII characters at most). */

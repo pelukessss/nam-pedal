@@ -5,10 +5,9 @@
 // (files.ts).
 
 import type { NamBlock, Preset } from './flash';
-import { MAX_MODELS } from './flash';
 import { iconById } from './builtinIcons';
 import type { PedalPresets } from './presets';
-import { NAME_MAX, NAME_MAX_LEGACY, NUM_PEDAL_PRESETS, defaultPedalPresets, defaultPreset } from './presets';
+import { MAX_MODELS, MAX_MODELS_LEGACY, NAME_MAX, NAME_MAX_LEGACY, NUM_PEDAL_PRESETS, defaultPedalPresets, defaultPreset } from './presets';
 
 const KEY = 'nam_pedal_app_v2';
 
@@ -50,6 +49,10 @@ export function normalizePedal(raw: Partial<PedalPresets> | undefined): PedalPre
   out.nameMax = Number.isInteger(raw.nameMax)
     ? Math.min(NAME_MAX, Math.max(1, raw.nameMax!))
     : out.firmware ? NAME_MAX_LEGACY : NAME_MAX;
+  // Saved before maxmodels: read from the pedal means firmware before 0.18.
+  out.maxModels = Number.isInteger(raw.maxModels)
+    ? Math.min(MAX_MODELS, Math.max(1, raw.maxModels!))
+    : out.firmware ? MAX_MODELS_LEGACY : MAX_MODELS;
   return out;
 }
 

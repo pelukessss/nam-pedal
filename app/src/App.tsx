@@ -549,7 +549,7 @@ export default function App() {
         </main>
       )}
 
-      {flashOpen && <FlashDialog presets={presets} onClose={() => setFlashOpen(false)} onDone={() => setLibraryOnPedal(true)} />}
+      {flashOpen && <FlashDialog presets={presets} maxModels={pedal.maxModels} onClose={() => setFlashOpen(false)} onDone={() => setLibraryOnPedal(true)} />}
       {rulesOpen && <IconRulesDialog rules={iconRules} onChange={setIconRules} onClose={() => setRulesOpen(false)} />}
       {firmwareOpen && firmware && <FirmwareDialog manifest={firmware} onClose={() => setFirmwareOpen(false)} />}
     </>

@@ -1,5 +1,5 @@
 // Model library: the bank entries the pedal's presets pick as CH 1 and CH 2,
-// up to 16, with the buttons that write it to the pedal or read it back.
+// up to MAX_MODELS, with the buttons that write it to the pedal or read it back.
 import { ArrowDown, ArrowUp, Cpu, Download, Plus, Trash2, Zap } from 'lucide-react';
 import type { Preset } from '../lib/flash';
 import { MAX_MODELS, entryName, isReady } from '../lib/flash';
