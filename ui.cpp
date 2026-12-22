@@ -1099,14 +1099,15 @@ void Ui::RenderFace(Canvas& c, const Meters& m, const FaceView& fv) const
         frac[1] = (p.volume + 30) / 36.0f;
         frac[2] = s / (float)(kNumPresets - 1);
     }
-    const float r = kFaceKnobR;
+    const bool  pointed = f.knob == (uint8_t)FaceKnob::POINTED;
+    const float r       = pointed ? kPointedKnobR : kFaceKnobR;
     for(int i = 0; i < 3; i++)
     {
         const float fr = frac[i] < 0.0f ? 0.0f : (frac[i] > 1.0f ? 1.0f : frac[i]);
         const float a  = (-135.0f + 270.0f * fr) * 3.14159265f / 180.0f;
         const float sn = std::sin(a), cs = std::cos(a);
-        const float cx = kFaceKnobX[i] + 0.5f, cy = kFaceKnobY + 0.5f;
-        if(f.knob == (uint8_t)FaceKnob::POINTED)
+        const float cx = kFaceKnobX[i] + 0.5f, cy = (pointed ? kPointedKnobY : kFaceKnobY) + 0.5f;
+        if(pointed)
             PointedKnob(c, cx, cy, r, sn, cs);
         if(f.knob == (uint8_t)FaceKnob::SKIRT)
             c.Line(cx + 0.62f * r * sn, cy - 0.62f * r * cs, cx + 0.98f * r * sn, cy - 0.98f * r * cs, 2.2f,

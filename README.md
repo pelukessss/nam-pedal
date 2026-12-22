@@ -54,7 +54,7 @@
 > senza icona, o con un numero che il firmware non conosce, mostra la faccia standard (n. 16, `kStandardFace`): prima
 > restava con il layout precedente, che ora si vede solo se la faccia non si decomprime. Dal firmware 0.16 il top boost ha
 > rombi chiari e pannello bordeaux, il blackface la tela a quadri; top boost e tweed hanno manopole nere a punta: nella
-> bitmap c'è solo la base, l'ala che gira la disegna `ui.cpp` (`FaceKnob::POINTED`). L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
+> bitmap c'è solo la base, l'ala che gira la disegna `ui.cpp` (`FaceKnob::POINTED`), più grandi delle altre dal firmware 0.17. L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
 > `tools/ui_preview.cpp` (schermate `3xx_*`).
 >
 > **Pagina "Capture" (firmware 0.10).** Dopo la pagina Canali, E2 premuto apre la pagina 5 di 5: per il
