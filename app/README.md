@@ -1,7 +1,7 @@
 # Pedale NAM: libreria e preset (companion app)
 
 Adattamento dell'app TONE3000 al pedale NAM di questo fork. Il banco TONE3000 nella flash del pedale
-diventa la **libreria dei modelli** (fino a 16 catene: NAM, NAM → NAM o NAM → IR), che i preset del pedale
+diventa la **libreria dei modelli** (fino a 64 catene, 16 con un firmware precedente allo 0.18: NAM, NAM → NAM o NAM → IR), che i preset del pedale
 scelgono come CH 1 e CH 2. Gli **8 preset** e le impostazioni globali stanno in un'altra zona della flash e
 passano dalla seriale USB (firmware 0.6 o successivo).
 

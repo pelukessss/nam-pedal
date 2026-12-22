@@ -133,6 +133,7 @@ int main()
     // The header tells the app the longest name.
     FormatHeader(buf, sizeof(buf), 0, 4, "0.7");
     CHECK(strstr(buf, " namemax=24") != nullptr);
+    CHECK(strstr(buf, " maxmodels=64") != nullptr);
 
     // Keys follow a reordered bank; unknown keys fall back to the index.
     const uint32_t keys[4] = {ModelKey(10, 0), ModelKey(20, 5), ModelKey(30, 0), 0};

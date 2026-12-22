@@ -751,6 +751,8 @@ static int BankIconNum(uint32_t i)
     return reinterpret_cast<const uint8_t*>(MODEL_BANK_ADDR + table)[i];
 }
 
+static bool PrintRawLine(const char* s); // with PrintPresets, below
+
 // Answer the 'B' serial command: the bank directory as text, one preset per
 // line, between fixed begin/end markers so a reader can find it in a stream
 // that may also carry LOGGING output. Always available (StartLog is called
@@ -766,24 +768,28 @@ static int BankIconNum(uint32_t i)
 // A missing or unreadable bank reports `error=...` in place of the entries.
 static void PrintBankDirectory()
 {
+    char line[160];
     const ModelBankHeader* bank
         = reinterpret_cast<const ModelBankHeader*>(MODEL_BANK_ADDR);
-    hw.PrintLine("T3K-BANK-BEGIN");
+    if(!PrintRawLine("T3K-BANK-BEGIN"))
+        return; // no host reading
     if(bank->magic != MODEL_BANK_MAGIC)
-        hw.PrintLine("error=no bank");
+        PrintRawLine("error=no bank");
     else if(bank->version != MODEL_BANK_VERSION)
-        hw.PrintLine("error=bank version %lu, firmware needs %lu",
-                     (unsigned long)bank->version,
-                     (unsigned long)MODEL_BANK_VERSION);
+    {
+        snprintf(line, sizeof(line), "error=bank version %lu, firmware needs %lu",
+                 (unsigned long)bank->version, (unsigned long)MODEL_BANK_VERSION);
+        PrintRawLine(line);
+    }
     else
     {
-        hw.PrintLine("version=%lu presets=%lu current=%d",
-                     (unsigned long)bank->version,
-                     (unsigned long)bank->num_presets,
-                     current_preset + 1);
+        snprintf(line, sizeof(line), "version=%lu presets=%lu current=%d",
+                 (unsigned long)bank->version, (unsigned long)bank->num_presets,
+                 current_preset + 1);
+        PrintRawLine(line);
         const PresetEntry* entries = reinterpret_cast<const PresetEntry*>(
             reinterpret_cast<const uint8_t*>(bank) + sizeof(ModelBankHeader));
-        for(uint32_t i = 0; i < bank->num_presets && i < 16; i++) // 16: sanity cap
+        for(uint32_t i = 0; i < bank->num_presets && i < (uint32_t)preset_io::kMaxModels; i++)
         {
             const PresetEntry& e = entries[i];
             char               name[sizeof(e.name) + 1];
@@ -792,17 +798,19 @@ static void PrintBankDirectory()
             const char* block2 = e.nam2_size != 0 ? "nam"
                                  : (e.ir_offset != 0 && e.ir_num_samples > 0) ? "ir"
                                                                                : "none";
-            hw.PrintLine("preset=%lu nam=%d nam_id=%lu block2=%s block2_id=%lu icon=%d name=%s",
-                         (unsigned long)(i + 1),
-                         e.nam_size != 0 ? 1 : 0,
-                         (unsigned long)e.nam_model_id,
-                         block2,
-                         (unsigned long)e.block2_model_id,
-                         BankIconNum(i),
-                         name);
+            snprintf(line, sizeof(line), "preset=%lu nam=%d nam_id=%lu block2=%s block2_id=%lu icon=%d name=%s",
+                     (unsigned long)(i + 1),
+                     e.nam_size != 0 ? 1 : 0,
+                     (unsigned long)e.nam_model_id,
+                     block2,
+                     (unsigned long)e.block2_model_id,
+                     BankIconNum(i),
+                     name);
+            if(!PrintRawLine(line))
+                return;
         }
     }
-    hw.PrintLine("T3K-BANK-END");
+    PrintRawLine("T3K-BANK-END");
 }
 
 // Name of preset idx from the bank, for the screen. "(vuoto)" for a preset
@@ -1142,14 +1150,14 @@ static uint16_t DSY_SDRAM_BSS frame_px[Canvas::kWidth * Canvas::kHeight];
 static uint16_t DSY_SDRAM_BSS shown_px[Canvas::kWidth * Canvas::kHeight];
 
 // Model names for the Canali page: the bank's entry names.
-static constexpr int kMaxModels = 16;
+static constexpr int kMaxModels = preset_io::kMaxModels;
 static char          model_names[kMaxModels][33];
 static uint32_t      model_keys[kMaxModels]; // preset_io::ModelKey of each entry
 static int           num_models = 0;
 
 // Model pictures for PLAY: the bank names one of the firmware's pictures per
-// entry (model_icons.cpp); they are decoded to SDRAM once at boot (288 KB for
-// 16), so drawing them costs a copy and no palette lookups.
+// entry (model_icons.cpp); they are decoded to SDRAM once at boot (1.2 MB for
+// 64), so drawing them costs a copy and no palette lookups.
 static uint16_t DSY_SDRAM_BSS model_icons[kMaxModels][Ui::kIconSize * Ui::kIconSize];
 static bool                   model_has_icon[kMaxModels];
 
@@ -1494,9 +1502,10 @@ static void ApplySound(Applied& a, uint32_t now)
 
 // The preset lines are longer than libDaisy's log buffer (LOGGER_BUFFER, 128
 // bytes, which cuts a line and ends it with "$$"), so they go straight to the
-// USB port. Two buffers in turn: a transfer is accepted only once the one
-// before it is done, so the buffer written next is never still being sent.
-static void PrintRawLine(const char* s)
+// USB port, as do the bank directory's. False if no host reads them. Two
+// buffers in turn: a transfer is accepted only once the one before it is done,
+// so the buffer written next is never still being sent.
+static bool PrintRawLine(const char* s)
 {
     static char buf[2][preset_io::kMaxLine + 64];
     static int  which = 0;
@@ -1505,10 +1514,10 @@ static void PrintRawLine(const char* s)
     const int n = snprintf(b, sizeof(buf[0]), "%s\r\n", s);
     const uint32_t t0 = System::GetNow();
     while(hw.usb_handle.TransmitInternal(reinterpret_cast<uint8_t*>(b), (size_t)n)
-              != UsbHandle::Result::OK
-          && System::GetNow() - t0 < 50) // no host reading: give up
-    {
-    }
+          != UsbHandle::Result::OK)
+        if(System::GetNow() - t0 >= 50) // no host reading: give up
+            return false;
+    return true;
 }
 
 static void PrintPresets()

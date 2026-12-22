@@ -13,7 +13,7 @@
 > CC canale in ingresso, Program Change o THRU in uscita (`midi.cpp`, prova in `tools/midi_test.cpp`). Il resto di
 > questo README descrive il pedale TONE3000 originale.
 >
-> **Companion app (firmware 0.6).** L'app in `app/` carica la libreria dei modelli (fino a 16) e legge e scrive
+> **Companion app (firmware 0.6).** L'app in `app/` carica la libreria dei modelli (fino a 64 dal firmware 0.18, prima 16) e legge e scrive
 > gli 8 preset via USB: comandi seriali `'P'` e righe `#BEGIN`/`#G`/`#P`/`#END` (`preset_io.*`, prova al computer
 > in `tools/preset_io_test.cpp`). I preset salvano la chiave dei modelli, così riordinare la libreria non li
 > sposta. Vedi [`app/README.md`](app/README.md).
@@ -25,6 +25,13 @@
 > dump dice `namemax=24` e le righe `#P` arrivano a 256 caratteri; l'app limita i nomi a 16 se legge da un
 > firmware 0.6. Le righe dei preset escono direttamente sulla USB, perché il buffer del log di libDaisy (128 byte)
 > le tagliava.
+>
+> **Fino a 64 modelli (firmware 0.18).** `kMaxModels` in `preset_io.h` passa da 16 a 64 (`MAX_MODELS` in
+> `app/src/lib/presets.ts` deve coincidere). Il banco non cambia formato né posizione: nei suoi 1,75 MB entrano 64
+> catene NAM + IR (circa 1,5 MB); se la libreria supera lo spazio, l'app lo dice prima di scrivere. Le facce
+> stanno in memoria una per disegno, condivise fra i modelli (`kFaceSlots`, 32 posti dal firmware 0.19). L'intestazione del dump dice
+> `maxmodels=64`; senza, l'app sa che il pedale legge solo i primi 16 e avvisa prima di scrivere la libreria.
+> L'elenco del comando `'B'` esce ora direttamente sulla USB, come i preset.
 >
 > **Icone dei modelli e PLAY su due righe (firmware 0.7, icone integrate dal firmware 0.8).** Ogni modello della
 > libreria può avere una delle 16 icone 96×96 del firmware (`model_icons.cpp`: 9 stili d'ampli classici richiamati

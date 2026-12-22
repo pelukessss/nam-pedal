@@ -20,12 +20,14 @@ const message = (err: unknown) => String((err as Error)?.message ?? err);
 
 interface Props {
   presets: Preset[];
+  /** Models the pedal reads, as of the last read (16 before firmware 0.18). */
+  maxModels: number;
   onClose: () => void;
   /** The library is on the pedal now. */
   onDone: () => void;
 }
 
-export function FlashDialog({ presets, onClose, onDone }: Props) {
+export function FlashDialog({ presets, maxModels, onClose, onDone }: Props) {
   const [phase, setPhase] = useState<Phase>({ step: 'building' });
 
   useEffect(() => {
@@ -90,6 +92,12 @@ export function FlashDialog({ presets, onClose, onDone }: Props) {
               dove sono e ritrovano i loro modelli anche se hai cambiato l'ordine.
               {!isWebUsbSupported() && ' Questo browser non supporta WebUSB: usa Chrome o Edge.'}
             </p>
+            {presets.length > maxModels && (
+              <p className="error-text">
+                Il firmware letto dal pedale usa solo i primi {maxModels} modelli: gli altri {presets.length - maxModels} non
+                si vedranno. Installa prima il firmware 0.18 o successivo.
+              </p>
+            )}
             <div className="step">
               <span className="step-num">1</span>
               <div className="step-body">
