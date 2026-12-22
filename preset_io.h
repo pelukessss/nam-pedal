@@ -5,7 +5,7 @@
 //
 //   'P'  (single byte) prints the presets:
 //          T3K-PRESETS-BEGIN
-//          version=1 presets=8 current=3 models=5 fw=0.7 namemax=24
+//          version=1 presets=8 current=3 models=5 fw=0.18 namemax=24 maxmodels=64
 //          global master=0 incal=0 bright=80 byp=0 ch=2 ccb=80 ccc=81 pc=1 out=1
 //          preset n=1 color=0 m1=0 m2=3 k1=12345 k2=678 lvl2=0 gain=0 vol=0 ...
 //            ... name=4372756e6368   (name last, Latin-1 bytes in hex)
@@ -21,6 +21,9 @@
 // namemax (firmware 0.7) is the longest name the pedal takes; without it
 // (firmware 0.6) it is 16. A longer name is refused (T3K-WRITE-ERR).
 //
+// maxmodels (firmware 0.18) is how many bank entries the pedal reads; without
+// it, 16. Entries past it are ignored.
+//
 // A preset names its models by key (k1, k2: ModelKey of the bank entry) and
 // by index (m1, m2, 0-based). The key wins when an entry of the bank has
 // it, so a preset keeps its models when the bank is reordered; the index
@@ -34,6 +37,9 @@ namespace t3k_pedal {
 namespace preset_io {
 
 constexpr int kProtocolVersion = 1;
+// Bank entries the firmware reads (the model library). MAX_MODELS in the app
+// (app/src/lib/presets.ts) must match. Preset::model is a uint8_t: 255 at most.
+constexpr int kMaxModels       = 64;
 constexpr int kMaxLine         = 256; // a full #P line with a 24-character name is 219
 
 // Identity of a bank entry from its two TONE3000 (or app-made local) ids;

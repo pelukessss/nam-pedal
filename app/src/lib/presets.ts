@@ -3,7 +3,7 @@
 // writes over USB serial (preset_io.h):
 //
 //   'P'  ->  T3K-PRESETS-BEGIN
-//            version=1 presets=8 current=3 models=5 fw=0.7 namemax=24
+//            version=1 presets=8 current=3 models=5 fw=0.18 namemax=24 maxmodels=64
 //            global master=0 incal=0 bright=80 byp=0 ch=2 ccb=80 ccc=81 pc=1 out=1
 //            preset n=1 k1=123 k2=456 color=0 m1=0 m2=3 ... name=<hex Latin-1>
 //            T3K-PRESETS-END
@@ -16,6 +16,10 @@
 export const NUM_PEDAL_PRESETS = 8;
 /** Longest preset name, firmware 0.7 on (namemax in the dump header). */
 export const NAME_MAX = 24;
+/** Models the pedal's library holds, firmware 0.18 on (preset_io::kMaxModels, maxmodels in the dump header). */
+export const MAX_MODELS = 64;
+/** Models earlier firmware reads: its dump has no maxmodels, and it ignores the entries past these. */
+export const MAX_MODELS_LEGACY = 16;
 /** Longest name firmware 0.6 takes: its dump has no namemax, and it refuses longer ones. */
 export const NAME_MAX_LEGACY = 16;
 
@@ -93,6 +97,8 @@ export interface PedalPresets {
   firmware: string | null;
   /** Longest name the pedal takes: NAME_MAX, or NAME_MAX_LEGACY when read from firmware 0.6. */
   nameMax: number;
+  /** Models the pedal reads: MAX_MODELS, or MAX_MODELS_LEGACY when read from firmware before 0.18. */
+  maxModels: number;
 }
 
 /** A new preset with the spec's initial values (ui.cpp Preset::Default). */
@@ -117,6 +123,7 @@ export const defaultPedalPresets = (): PedalPresets => ({
   current: 0,
   firmware: null,
   nameMax: NAME_MAX,
+  maxModels: MAX_MODELS,
 });
 
 /**
@@ -187,6 +194,7 @@ export function parsePresetDump(text: string): PedalPresets {
       out.current = Math.max(0, num(f, 'current', 1) - 1);
       out.firmware = f.get('fw') ?? null;
       out.nameMax = Math.min(NAME_MAX, Math.max(1, num(f, 'namemax', NAME_MAX_LEGACY)));
+      out.maxModels = Math.min(MAX_MODELS, Math.max(1, num(f, 'maxmodels', MAX_MODELS_LEGACY)));
     } else if (line.startsWith('global ')) {
       for (const { key } of GLOBAL_FIELDS) out.globals[key] = num(f, key, out.globals[key]);
     } else if (line.startsWith('preset ')) {
