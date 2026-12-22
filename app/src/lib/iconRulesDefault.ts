@@ -122,12 +122,13 @@ export const DEFAULT_ICON_RULES: IconRule[] = ROWS.map(([icon, gear, priority, k
 /**
  * No rule matched: the picture for the gear family and the capture's tone
  * type (.nam metadata tone_type), with `default` when the tone type is
- * missing. `unknown` is a capture with no gear type at all.
+ * missing. `unknown` is a capture with no gear type at all. An amp nobody
+ * recognised gets the standard one, not the look of an amp it may not be.
  */
 export const DEFAULT_ICON_FALLBACK: IconFallback = {
-  amp: { clean: 'us-blackface', crunch: 'brit-plexi', overdrive: 'brit-80s', hi_gain: 'modern-high-gain', fuzz: 'brit-plexi', default: 'brit-plexi' },
+  amp: { clean: 'standard', crunch: 'standard', overdrive: 'standard', hi_gain: 'standard', fuzz: 'standard', default: 'standard' },
   pedal: { clean: 'boost', crunch: 'overdrive', overdrive: 'overdrive', hi_gain: 'distortion', fuzz: 'fuzz', default: 'overdrive' },
   preamp: { clean: 'preamp', crunch: 'preamp', overdrive: 'preamp', hi_gain: 'preamp', fuzz: 'preamp', default: 'preamp' },
   cab: { clean: 'cab-412', crunch: 'cab-412', overdrive: 'cab-412', hi_gain: 'cab-412', fuzz: 'cab-412', default: 'cab-412' },
-  unknown: { clean: 'us-blackface', crunch: 'brit-plexi', overdrive: 'brit-80s', hi_gain: 'modern-high-gain', fuzz: 'fuzz', default: '' },
+  unknown: { clean: 'standard', crunch: 'standard', overdrive: 'standard', hi_gain: 'standard', fuzz: 'fuzz', default: 'standard' },
 };

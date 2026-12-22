@@ -4,12 +4,13 @@ make_faces.py — full-screen amp faces for the PLAY screen.
 
 One face per built-in picture (app/src/lib/builtinIcons.ts, same numbers): the
 7 amp styles, the cabinet, the four pedals, the preamp rack, the orange
-British head and the black-panel British head. Each face is
+British head, the black-panel British head and the standard amp, which
+recalls none of the others and also stands in for models without a picture. Each face is
 the fixed 320x240 background of PLAY: tolex or enclosure, grille cloth, panel,
 name plate (with room for the IN/OUT bars), the knob bodies and the recessed value windows with their shadows and highlights.
 It is drawn at 2x with numpy, reduced to 320x240, quantized to 256 colours and
 stored as one raw-deflate stream of palette indices (about 35 KB a face, about
-500 KB for the 15), with an RGB565 palette and the luminance of each palette entry.
+515 KB for the 16), with an RGB565 palette and the luminance of each palette entry.
 The firmware inflates the faces its library uses into SDRAM at boot and draws
 on top only what changes: knob pointers, texts, IN/OUT bars, the A|B pill, the LED.
 In bypass it draws the same indices in 16 greys (luminance, ordered dither), so
@@ -201,6 +202,16 @@ def mesh_tex(seed):
     return metal * (1 - hole)[..., None] + rgb((6, 6, 8))[None, None] * hole[..., None]
 
 
+def slats_tex(seed):
+    # Doghe orizzontali: solo la faccia standard ne ha.
+    t = ((yy - 9 * S) % (9.0 * S)) / (9.0 * S)
+    h = np.clip(np.sin(np.pi * np.clip(t / 0.74, 0, 1)), 0, 1) ** 0.6 * 3.2
+    gap = np.clip((t - 0.74) / 0.06, 0, 1)
+    col = rgb((126, 150, 156))[None, None] * (0.30 + 0.72 * shade(h, 1.1))[..., None]
+    col = col * (1 + 0.02 * noise(seed, 0.7))[..., None]
+    return col * (1 - gap)[..., None] + rgb((7, 11, 13))[None, None] * gap[..., None]
+
+
 def wheat_with_speakers(seed):
     c = weave(seed, (200, 182, 132))
     for sx, sy in ((88, 64), (232, 64)):
@@ -288,6 +299,14 @@ def knob_body(img, cx, cy, r, style):
         rc = 0.28 * R
         put(img, np.clip(rc - d + 0.5, 0, 1), rgb((40, 42, 46)))
         spec_amt = 20
+    elif style == 'soft':  # gonna grafite liscia, cappello chiaro satinato e piatto
+        skirt = np.clip((R - d) / (0.16 * R), 0, 1) * 3
+        put(img, disk, rgb((40, 48, 52))[None, None] * (0.45 + 1.0 * shade(skirt, 1.2))[..., None])
+        rc = 0.78 * R
+        cap = np.clip((rc - d) / (0.12 * R), 0, 1) * 2.4
+        put(img, np.clip(rc - d + 0.5, 0, 1),
+            rgb((214, 222, 222))[None, None] * (0.62 + 0.42 * shade(cap, 1.2) - 0.10 * Y / R)[..., None])
+        spec_amt = 0
     spec = np.exp(-((X + 0.35 * R) ** 2 + (Y + 0.4 * R) ** 2) / (2 * (0.22 * R) ** 2))
     img += (spec * disk * spec_amt)[..., None]
 
@@ -296,7 +315,8 @@ def knob_body(img, cx, cy, r, style):
 POINTER = {'plexi': ((24, 20, 14), 0.0, 0.58, True), 'plexi80': ((24, 20, 14), 0.0, 0.58, True),
            'blackface': ((240, 240, 240), 0.62, 0.96, False), 'pedal': ((245, 245, 245), 0.2, 0.9, False),
            'chrome': ((24, 24, 24), 0.25, 0.9, False), 'cream': ((40, 26, 18), 0.15, 0.92, False),
-           'brown': ((240, 226, 190), 0.2, 0.92, False), 'alu': ((20, 20, 22), 0.38, 0.92, False)}
+           'brown': ((240, 226, 190), 0.2, 0.92, False), 'alu': ((20, 20, 22), 0.38, 0.92, False),
+           'soft': ((16, 62, 72), 0.22, 0.74, False)}
 
 
 
@@ -342,6 +362,11 @@ FACES = [
          tolex=(26, 26, 27), grille=('weave', (112, 110, 106)), piping=(232, 232, 228),
          panel=('brushed', (78, 78, 82), (46, 46, 50)), knob='blackface', tick=(226, 226, 226), lab=(238, 238, 238),
          edge=(176, 178, 182), trim=(206, 208, 212)),
+    # Nessun ampli in particolare: anche per i modelli senza icona (kStandardFace).
+    dict(key='standard', kind=AMP, name='Il mio ampli', model='Standard',
+         tolex=(52, 66, 72), tolex_style='smooth', grille=('slats',), piping=(150, 170, 174),
+         panel=('black', (36, 94, 105)), knob='soft', tick=(214, 232, 232), lab=(236, 246, 246),
+         edge=(160, 180, 184)),
     dict(key='od', kind=PED, name='Lead Solo', model='Overdrive verde', body=(40, 150, 84), knob='pedal'),
     dict(key='dist', kind=PED, name='Ritmica', model='Distorsore arancio', body=(232, 120, 28), knob='pedal'),
     dict(key='fuzz', kind=PED, name='Fuzz Lead', model='Fuzz rosso', body=(196, 32, 40), knob='chrome'),
@@ -352,7 +377,7 @@ FACES = [
 
 # Picture number (BuiltinIcon.num) of each face, in FACES order.
 NUMS = {'plexi': 1, 'brit80': 2, 'blackface': 3, 'tweed': 4, 'blonde': 5, 'topboost': 6, 'highgain': 7,
-        'cab': 8, 'od': 9, 'dist': 10, 'fuzz': 11, 'boost': 12, 'rack': 13, 'orange': 14, 'britblack': 15}
+        'cab': 8, 'od': 9, 'dist': 10, 'fuzz': 11, 'boost': 12, 'rack': 13, 'orange': 14, 'britblack': 15, 'standard': 16}
 KIND_CODE = {AMP: 0, CAB: 0, PED: 1, RACK: 2}
 DEFAULT_LABEL = (240, 250, 242)
 
@@ -391,6 +416,8 @@ def amp_bg(f, img):
         cloth = diamond_tex(22)
     elif kind == 'mesh':
         cloth = mesh_tex(23)
+    elif kind == 'slats':
+        cloth = slats_tex(20)
     else:
         cloth = wheat_with_speakers(24)
     cloth *= inner_shadow(gm, 5, 0.5)[..., None] * vignette(160, 50, 190, 0.35)[..., None]

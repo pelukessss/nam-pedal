@@ -27,8 +27,8 @@
 > le tagliava.
 >
 > **Icone dei modelli e PLAY su due righe (firmware 0.7, icone integrate dal firmware 0.8).** Ogni modello della
-> libreria può avere una delle 15 icone 96×96 del firmware (`model_icons.cpp`: 9 stili d'ampli classici richiamati
-> da tolex, tela e pannello, senza marchi; cabinet; overdrive, distorsore, fuzz, boost; preamp rack). Il banco
+> libreria può avere una delle 16 icone 96×96 del firmware (`model_icons.cpp`: 9 stili d'ampli classici richiamati
+> da tolex, tela e pannello, senza marchi; un ampli standard; cabinet; overdrive, distorsore, fuzz, boost; preamp rack). Il banco
 > ne salva solo il numero, un byte per voce in una tabella indicata dalle parole 3-4 dell'intestazione ("ICID" e
 > offset); il banco resta alla versione 2 e i firmware precedenti la ignorano. Le icone sono disegnate in SVG
 > nell'app (`app/src/lib/builtinIcons.ts`) e convertite da `tools/make_icons.py` (Chromium via Playwright e
@@ -43,15 +43,16 @@
 > (schermate `21_*` con icona, `22_*` senza).
 >
 > **Facce d'ampli a schermo intero (firmware 0.9).** Lo stesso numero dell'icona sceglie anche una faccia
-> 320×240 (`model_faces.cpp`, fatta da `tools/make_faces.py`): 9 ampli, cabinet, overdrive, distorsore,
+> 320×240 (`model_faces.cpp`, fatta da `tools/make_faces.py`): 9 ampli, uno standard, cabinet, overdrive, distorsore,
 > fuzz, boost e preamp rack. Ogni faccia è uno sfondo fisso a 256 colori compresso in deflate (circa 35 KB,
-> 483 KB per tutte e 15), con tolex o scatola, tela, pannello, targhetta e corpo delle manopole; all'avvio il firmware decomprime in SDRAM quelle usate dalla libreria (`tinf/`, licenza zlib). In
+> 514 KB per tutte e 16), con tolex o scatola, tela, pannello, targhetta e corpo delle manopole; all'avvio il firmware decomprime in SDRAM quelle usate dalla libreria (`tinf/`, licenza zlib). In
 > PLAY la faccia riempie lo schermo, senza cornice: sopra si disegnano solo indici delle manopole (E1, E2, E3:
 > GAIN, VOL, PRE; con E2 tenuto BASS, MID, TRE), le tre finestrelle dei valori incassate nella faccia (firmware 0.14), il LED
 > dei pedali e, nella targhetta, codice, coni della cassa, pillola A|B accanto al badge CH, nome e modello,
 > con le barre verticali IN e OUT ai due lati (firmware 0.13, su ampli, cabinet, pedali e rack). In bypass la stessa faccia è a 16 grigi (luminanza della palette con
-> dithering ordinato 4×4), senza bitmap in più, con badge BYPASS. Un modello senza icona resta con il layout
-> precedente. L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
+> dithering ordinato 4×4), senza bitmap in più, con badge BYPASS. Dal firmware 0.15 un modello
+> senza icona, o con un numero che il firmware non conosce, mostra la faccia standard (n. 16, `kStandardFace`): prima
+> restava con il layout precedente, che ora si vede solo se la faccia non si decomprime. L'app mostra la faccia sotto la scelta dell'icona (`app/public/faces/`). Prova al computer:
 > `tools/ui_preview.cpp` (schermate `3xx_*`).
 >
 > **Pagina "Capture" (firmware 0.10).** Dopo la pagina Canali, E2 premuto apre la pagina 5 di 5: per il

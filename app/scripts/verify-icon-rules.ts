@@ -134,11 +134,12 @@ const cases: Case[] = [
   C('overdrive', 'Plexi', 'pedal'),
   C('brit-plexi', 'Plexi', 'amp'),
   // Fallbacks by tone type
-  C('modern-high-gain', 'My amp capture', 'amp', { tone_type: 'hi_gain' }),
-  C('us-blackface', 'Something clean', 'amp', { tone_type: 'clean' }),
+  C('standard', 'My amp capture', 'amp', { tone_type: 'hi_gain' }),
+  C('standard', 'Something clean', 'amp', { tone_type: 'clean' }),
   C('fuzz', 'Unknown pedal', 'pedal', { tone_type: 'fuzz' }),
   C('preamp', 'Mystery box', 'outboard'),
-  C('brit-plexi', 'Mystery amp', 'amp'),
+  C('standard', 'Mystery amp', 'amp'),
+  C('standard', 'Mystery capture', ''),
   // Metadata
   C('brit-80s', 'capture 3', 'amp', { gear_make: 'Marshall', gear_model: 'JCM800 2203', gear_type: 'amp' }),
   C('modern-high-gain', 'capture 3', 'amp', { gear_make: 'Mesa/Boogie', gear_model: 'Dual Rectifier', gear_type: 'amp_cab' }),
@@ -178,5 +179,13 @@ if (pick?.icon !== 'brit-80s' || pick.block !== 2) {
   fail++;
 }
 
-console.log(`${cases.length + 1 - fail}/${cases.length + 1} cases, ${DEFAULT_ICON_RULES.length} rules, ${DEFAULT_ICON_RULES.reduce((n, r) => n + r.keywords.length, 0)} keywords${bad ? `, ${bad} bad rules` : ''}`);
+// A capture with no gear and no tone does not hide a known pedal.
+const vague = { nam: blk('Mystery box', 'pedal'), nam2: blk('Mystery capture', ''), ir: null } as unknown as Preset;
+const vaguePick = autoIcon(vague, set, isIcon);
+if (vaguePick?.icon !== 'overdrive') {
+  console.log(`FAIL chain unknown pedal -> unknown capture gave ${vaguePick?.icon}`);
+  fail++;
+}
+
+console.log(`${cases.length + 2 - fail}/${cases.length + 2} cases, ${DEFAULT_ICON_RULES.length} rules, ${DEFAULT_ICON_RULES.reduce((n, r) => n + r.keywords.length, 0)} keywords${bad ? `, ${bad} bad rules` : ''}`);
 process.exit(fail || bad ? 1 : 0);

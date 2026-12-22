@@ -66,6 +66,9 @@ const PATTERNS = {
   // Brown cloth behind a light diamond lattice: the British top-boost combo.
   diamond: `<pattern id="grille" width="44" height="44" patternUnits="userSpaceOnUse">
       <rect width="44" height="44" fill="#5c3b24"/><path d="M22 0 L44 22 L22 44 L0 22 Z" fill="none" stroke="#d2b27a" stroke-width="5"/></pattern>`,
+  // Horizontal slats: the standard amp only.
+  slats: `<pattern id="grille" width="24" height="24" patternUnits="userSpaceOnUse">
+      <rect width="24" height="24" fill="#0b1114"/><rect y="3" width="24" height="16" fill="#5f767c"/><rect y="3" width="24" height="4" fill="#8aa2a8"/></pattern>`,
   // Perforated steel: modern high gain.
   mesh: `<pattern id="grille" width="16" height="16" patternUnits="userSpaceOnUse">
       <rect width="16" height="16" fill="#5a5c60"/><circle cx="8" cy="8" r="5" fill="#1b1c1e"/></pattern>`,
@@ -222,6 +225,14 @@ export const BUILTIN_ICONS: BuiltinIcon[] = [
     id: 'brit-black',
     label: 'Britannico pannello nero',
     svg: head({ cover: '#151414', piping: '#e9e9e4', grille: 'grey', panel: '#3e3f43', panelEdge: '#8e9096', knobs: 'chrome', nKnobs: 6 }),
+  },
+  // Recalls no amp in particular. The pedal shows its face for entries without
+  // a picture too (kStandardFace in model_faces.h).
+  {
+    num: 16,
+    id: 'standard',
+    label: 'Standard',
+    svg: head({ cover: '#34424a', piping: '#96aaae', grille: 'slats', panel: '#246470', panelEdge: '#a0b4b8', knobs: 'chrome', nKnobs: 6 }),
   },
 ];
 
